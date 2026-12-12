@@ -93,6 +93,66 @@ export async function createDriverAction(formData: {
   return { success: true };
 }
 
+export async function toggleDriverTrackingAction(
+  driverId: string,
+  isActive: boolean
+) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from('driver_tracking')
+    .update({ is_active: isActive })
+    .eq('driver_id', driverId);
+
+  if (error) return { error: error.message };
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'TOGGLE_DRIVER_TRACKING',
+    entity_type: 'driver_tracking',
+    entity_id: driverId,
+    metadata: { is_active: isActive },
+  });
+
+  revalidatePath('/admin/drivers');
+  return { success: true };
+}
+
+export async function addCheckpointAction(formData: {
+  driver_id: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  is_origin: boolean;
+  is_destination: boolean;
+}) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  const { error } = await supabase.from('driver_checkpoints').insert({
+    driver_id: formData.driver_id,
+    name: formData.name.trim(),
+    latitude: formData.latitude,
+    longitude: formData.longitude,
+    is_origin: formData.is_origin,
+    is_destination: formData.is_destination,
+  });
+
+  if (error) return { error: error.message };
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'ADD_DRIVER_CHECKPOINT',
+    entity_type: 'driver_checkpoints',
+    entity_id: formData.driver_id,
+    metadata: { name: formData.name.trim(), is_destination: formData.is_destination },
+  });
+
+  revalidatePath('/admin/drivers');
+  return { success: true };
+}
+
 export async function deleteCheckpointAction(checkpointId: string) {
   const session = await requireAdmin();
   const supabase = await createClient();
