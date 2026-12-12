@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Truck, Copy, ExternalLink, Loader2, ShieldCheck, ShieldOff, MapPinPlus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { createDriverAction, toggleDriverTrackingAction, addCheckpointAction } from './actions';
@@ -33,15 +33,72 @@ export function DriversClient({ drivers }: { drivers: DriverRow[] }) {
   const [gmapUrl, setGmapUrl] = useState('');
   const [cpLat, setCpLat] = useState('');
   const [cpLng, setCpLng] = useState('');
+  const [resolvingUrl, setResolvingUrl] = useState(false);
   const [savingCp, setSavingCp] = useState(false);
+  const previewMapRef = useRef<HTMLDivElement | null>(null);
+  const previewLeafletRef = useRef<import('leaflet').Map | null>(null);
 
-  function parseGmapUrl(url: string) {
+  useEffect(() => {
+    let cancelled = false;
+    async function renderPreview() {
+      const lat = Number(cpLat);
+      const lng = Number(cpLng);
+      if (!routeDriver || !previewMapRef.current || !cpLat || !cpLng || Number.isNaN(lat) || Number.isNaN(lng)) {
+        return;
+      }
+      const L = (await import('leaflet')).default;
+      await import('leaflet/dist/leaflet.css');
+      if (cancelled || !previewMapRef.current) return;
+      if (previewLeafletRef.current) {
+        previewLeafletRef.current.remove();
+        previewLeafletRef.current = null;
+      }
+      const map = L.map(previewMapRef.current).setView([lat, lng], 15);
+      previewLeafletRef.current = map;
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap',
+      }).addTo(map);
+      L.circleMarker([lat, lng], {
+        radius: 9,
+        fillColor: '#7c3aed',
+        color: '#ffffff',
+        weight: 2.5,
+        fillOpacity: 1,
+      }).addTo(map);
+    }
+    renderPreview();
+    return () => {
+      cancelled = true;
+      if (previewLeafletRef.current) {
+        previewLeafletRef.current.remove();
+        previewLeafletRef.current = null;
+      }
+    };
+  }, [routeDriver, cpLat, cpLng]);
+
+  async function parseGmapUrl(url: string) {
     setGmapUrl(url);
-    const match = url.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || url.match(/[?&]q=(-?\d+\.\d+),(-?\d+\.\d+)/);
-    if (match) {
-      setCpLat(match[1]);
-      setCpLng(match[2]);
-      toast.success('Coordinates extracted from Google Maps URL');
+    if (!url.trim().startsWith('http')) return;
+    setResolvingUrl(true);
+    try {
+      const res = await fetch('/api/resolve-map-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: url.trim() }),
+      });
+      const data = await res.json();
+      if (res.ok && typeof data.lat === 'number' && typeof data.lng === 'number') {
+        setCpLat(String(data.lat));
+        setCpLng(String(data.lng));
+        toast.success(`Resolved: ${data.lat.toFixed(5)}, ${data.lng.toFixed(5)}`);
+      } else if (data.error) {
+        toast.error(data.error);
+      }
+    } catch {
+      toast.error('Failed to resolve Google Maps URL');
+    } finally {
+      setResolvingUrl(false);
     }
   }
 
@@ -323,6 +380,12 @@ export function DriversClient({ drivers }: { drivers: DriverRow[] }) {
                   className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
                 />
               </div>
+              {resolvingUrl && (
+                <p className="text-xs text-amber-600">Resolving Google Maps URL...</p>
+              )}
+              {cpLat && cpLng && !Number.isNaN(Number(cpLat)) && !Number.isNaN(Number(cpLng)) && (
+                <div ref={previewMapRef} className="h-44 w-full rounded-lg border border-slate-200 z-0" />
+              )}
               <button
                 type="submit"
                 disabled={savingCp}
