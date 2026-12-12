@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Truck, Copy, ExternalLink, Loader2, ShieldCheck, ShieldOff, MapPinPlus, Trash2, X } from 'lucide-react';
+import { Truck, Copy, ExternalLink, Loader2, ShieldCheck, ShieldOff, MapPinPlus, Trash2, Pencil, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { createDriverAction, toggleDriverTrackingAction, addCheckpointAction, deleteCheckpointAction } from './actions';
+import { createDriverAction, toggleDriverTrackingAction, addCheckpointAction, updateCheckpointAction, deleteCheckpointAction } from './actions';
 
 export interface DriverCheckpointRow {
   id: string;
@@ -11,6 +11,7 @@ export interface DriverCheckpointRow {
   name: string;
   latitude: number;
   longitude: number;
+  sequence_order?: number;
   is_origin: boolean;
   is_destination: boolean;
   is_crossed: boolean;
@@ -50,6 +51,8 @@ export function DriversClient({
   const [gmapUrl, setGmapUrl] = useState('');
   const [cpLat, setCpLat] = useState('');
   const [cpLng, setCpLng] = useState('');
+  const [cpOrder, setCpOrder] = useState('1');
+  const [editingCpId, setEditingCpId] = useState<string | null>(null);
   const [resolvingUrl, setResolvingUrl] = useState(false);
   const [savingCp, setSavingCp] = useState(false);
   const previewMapRef = useRef<HTMLDivElement | null>(null);
@@ -129,24 +132,36 @@ export function DriversClient({
       return;
     }
     setSavingCp(true);
-    const res = await addCheckpointAction({
-      driver_id: routeDriver.driver_id,
-      name: cpName,
-      latitude: lat,
-      longitude: lng,
-      is_origin: cpType === 'origin',
-      is_destination: cpType === 'destination',
-    });
+    const res = editingCpId
+      ? await updateCheckpointAction({
+          id: editingCpId,
+          name: cpName,
+          latitude: lat,
+          longitude: lng,
+          sequence_order: Number(cpOrder) || 1,
+          is_origin: cpType === 'origin',
+          is_destination: cpType === 'destination',
+        })
+      : await addCheckpointAction({
+          driver_id: routeDriver.driver_id,
+          name: cpName,
+          latitude: lat,
+          longitude: lng,
+          is_origin: cpType === 'origin',
+          is_destination: cpType === 'destination',
+        });
     setSavingCp(false);
     if (res.error) {
       toast.error(res.error);
       return;
     }
-    toast.success(`${cpType} added for ${routeDriver.full_name}`);
+    toast.success(editingCpId ? 'Route point updated' : `${cpType} added for ${routeDriver.full_name}`);
+    setEditingCpId(null);
     setCpName('');
     setGmapUrl('');
     setCpLat('');
     setCpLng('');
+    setCpOrder('1');
   }
 
   async function handleCreate(e: React.FormEvent) {
@@ -414,13 +429,19 @@ export function DriversClient({
 
             <div className="border-t border-slate-200 pt-3 space-y-2 max-h-48 overflow-y-auto">
               <p className="text-xs font-semibold text-slate-700">
-                Assigned Route Points
+                Assigned Route Points (Origin → Checkpoints → Destination)
               </p>
               {checkpoints.filter((c) => c.driver_id === routeDriver.driver_id).length === 0 ? (
                 <p className="text-xs text-slate-400">No route points yet.</p>
               ) : (
-                checkpoints
+                [...checkpoints]
                   .filter((c) => c.driver_id === routeDriver.driver_id)
+                  .sort((a, b) => {
+                    const rank = (x: DriverCheckpointRow) =>
+                      x.is_origin ? 0 : x.is_destination ? 2 : 1;
+                    if (rank(a) !== rank(b)) return rank(a) - rank(b);
+                    return (a.sequence_order ?? 1) - (b.sequence_order ?? 1);
+                  })
                   .map((c) => (
                     <div
                       key={c.id}
@@ -430,7 +451,7 @@ export function DriversClient({
                         <p className="font-medium text-slate-900">
                           {c.name}{' '}
                           <span className="text-[10px] uppercase text-purple-700">
-                            ({c.is_origin ? 'Origin' : c.is_destination ? 'Destination' : 'Checkpoint'})
+                            ({c.is_origin ? 'Origin' : c.is_destination ? 'Destination' : `Checkpoint #${c.sequence_order ?? 1}`})
                           </span>
                         </p>
                         <p className="font-mono text-[11px] text-slate-500">
@@ -438,18 +459,35 @@ export function DriversClient({
                           {c.is_crossed ? 'Crossed' : 'Pending'}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const res = await deleteCheckpointAction(c.id);
-                          if (res.error) toast.error(res.error);
-                          else toast.success('Route point deleted');
-                        }}
-                        className="text-red-500 hover:text-red-700 p-1"
-                        title="Delete"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingCpId(c.id);
+                            setCpType(c.is_origin ? 'origin' : c.is_destination ? 'destination' : 'checkpoint');
+                            setCpName(c.name);
+                            setCpLat(String(c.latitude));
+                            setCpLng(String(c.longitude));
+                            setCpOrder(String(c.sequence_order ?? 1));
+                          }}
+                          className="text-amber-600 hover:text-amber-800 p-1"
+                          title="Edit"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await deleteCheckpointAction(c.id);
+                            if (res.error) toast.error(res.error);
+                            else toast.success('Route point deleted');
+                          }}
+                          className="text-red-500 hover:text-red-700 p-1"
+                          title="Delete"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   ))
               )}
