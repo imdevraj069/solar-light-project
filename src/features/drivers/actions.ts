@@ -93,6 +93,28 @@ export async function createDriverAction(formData: {
   return { success: true };
 }
 
+export async function deleteCheckpointAction(checkpointId: string) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from('driver_checkpoints')
+    .delete()
+    .eq('id', checkpointId);
+
+  if (error) return { error: error.message };
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'DELETE_DRIVER_CHECKPOINT',
+    entity_type: 'driver_checkpoints',
+    entity_id: checkpointId,
+  });
+
+  revalidatePath('/admin/drivers');
+  return { success: true };
+}
+
 export async function toggleDriverTrackingAction(
   driverId: string,
   isActive: boolean
@@ -113,6 +135,28 @@ export async function toggleDriverTrackingAction(
     entity_type: 'driver_tracking',
     entity_id: driverId,
     metadata: { is_active: isActive },
+  });
+
+  revalidatePath('/admin/drivers');
+  return { success: true };
+}
+
+export async function deleteCheckpointAction(checkpointId: string) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from('driver_checkpoints')
+    .delete()
+    .eq('id', checkpointId);
+
+  if (error) return { error: error.message };
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'DELETE_DRIVER_CHECKPOINT',
+    entity_type: 'driver_checkpoints',
+    entity_id: checkpointId,
   });
 
   revalidatePath('/admin/drivers');
@@ -147,6 +191,28 @@ export async function addCheckpointAction(formData: {
     entity_type: 'driver_checkpoints',
     entity_id: formData.driver_id,
     metadata: { name: formData.name.trim(), is_destination: formData.is_destination },
+  });
+
+  revalidatePath('/admin/drivers');
+  return { success: true };
+}
+
+export async function deleteCheckpointAction(checkpointId: string) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from('driver_checkpoints')
+    .delete()
+    .eq('id', checkpointId);
+
+  if (error) return { error: error.message };
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'DELETE_DRIVER_CHECKPOINT',
+    entity_type: 'driver_checkpoints',
+    entity_id: checkpointId,
   });
 
   revalidatePath('/admin/drivers');

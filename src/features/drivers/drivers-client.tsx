@@ -1,9 +1,20 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Truck, Copy, ExternalLink, Loader2, ShieldCheck, ShieldOff, MapPinPlus, X } from 'lucide-react';
+import { Truck, Copy, ExternalLink, Loader2, ShieldCheck, ShieldOff, MapPinPlus, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { createDriverAction, toggleDriverTrackingAction, addCheckpointAction } from './actions';
+import { createDriverAction, toggleDriverTrackingAction, addCheckpointAction, deleteCheckpointAction } from './actions';
+
+export interface DriverCheckpointRow {
+  id: string;
+  driver_id: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  is_origin: boolean;
+  is_destination: boolean;
+  is_crossed: boolean;
+}
 
 export interface DriverRow {
   driver_id: string;
@@ -18,7 +29,13 @@ export interface DriverRow {
   phone: string | null;
 }
 
-export function DriversClient({ drivers }: { drivers: DriverRow[] }) {
+export function DriversClient({
+  drivers,
+  checkpoints,
+}: {
+  drivers: DriverRow[];
+  checkpoints: DriverCheckpointRow[];
+}) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -394,6 +411,49 @@ export function DriversClient({ drivers }: { drivers: DriverRow[] }) {
                 {savingCp ? 'Saving...' : 'Save Route Point'}
               </button>
             </form>
+
+            <div className="border-t border-slate-200 pt-3 space-y-2 max-h-48 overflow-y-auto">
+              <p className="text-xs font-semibold text-slate-700">
+                Assigned Route Points
+              </p>
+              {checkpoints.filter((c) => c.driver_id === routeDriver.driver_id).length === 0 ? (
+                <p className="text-xs text-slate-400">No route points yet.</p>
+              ) : (
+                checkpoints
+                  .filter((c) => c.driver_id === routeDriver.driver_id)
+                  .map((c) => (
+                    <div
+                      key={c.id}
+                      className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <p className="font-medium text-slate-900">
+                          {c.name}{' '}
+                          <span className="text-[10px] uppercase text-purple-700">
+                            ({c.is_origin ? 'Origin' : c.is_destination ? 'Destination' : 'Checkpoint'})
+                          </span>
+                        </p>
+                        <p className="font-mono text-[11px] text-slate-500">
+                          {c.latitude.toFixed(5)}, {c.longitude.toFixed(5)} ·{' '}
+                          {c.is_crossed ? 'Crossed' : 'Pending'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await deleteCheckpointAction(c.id);
+                          if (res.error) toast.error(res.error);
+                          else toast.success('Route point deleted');
+                        }}
+                        className="text-red-500 hover:text-red-700 p-1"
+                        title="Delete"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))
+              )}
+            </div>
           </div>
         </div>
       )}

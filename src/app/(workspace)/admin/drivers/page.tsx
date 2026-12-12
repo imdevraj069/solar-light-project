@@ -1,12 +1,13 @@
 import { createClient } from '@/lib/supabase/server';
-import { DriversClient, type DriverRow } from '@/features/drivers/drivers-client';
+import { DriversClient, type DriverRow, type DriverCheckpointRow } from '@/features/drivers/drivers-client';
 
 export default async function DriversPage() {
   const supabase = await createClient();
 
-  const [{ data: tracking }, { data: profiles }] = await Promise.all([
+  const [{ data: tracking }, { data: profiles }, { data: checkpoints }] = await Promise.all([
     supabase.from('driver_tracking').select('*').order('created_at', { ascending: false }),
     supabase.from('profiles').select('id, full_name, email, phone').eq('role', 'driver'),
+    supabase.from('driver_checkpoints').select('*').order('created_at', { ascending: true }),
   ]);
 
   const rows: DriverRow[] = (tracking ?? []).map((t) => {
@@ -25,5 +26,10 @@ export default async function DriversPage() {
     };
   });
 
-  return <DriversClient drivers={rows} />;
+  return (
+    <DriversClient
+      drivers={rows}
+      checkpoints={(checkpoints as DriverCheckpointRow[]) ?? []}
+    />
+  );
 }
