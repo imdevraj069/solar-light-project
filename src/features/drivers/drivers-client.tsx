@@ -1,0 +1,220 @@
+'use client';
+
+import { useState } from 'react';
+import { Truck, Copy, ExternalLink, Loader2, ShieldCheck, ShieldOff } from 'lucide-react';
+import { toast } from 'sonner';
+import { createDriverAction, toggleDriverTrackingAction } from './actions';
+
+export interface DriverRow {
+  driver_id: string;
+  vehicle_number: string | null;
+  tracking_token: string;
+  is_active: boolean;
+  last_latitude: number | null;
+  last_longitude: number | null;
+  last_updated_at: string | null;
+  full_name: string;
+  email: string;
+  phone: string | null;
+}
+
+export function DriversClient({ drivers }: { drivers: DriverRow[] }) {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [vehicle, setVehicle] = useState('');
+  const [password, setPassword] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    setCreating(true);
+    const res = await createDriverAction({
+      name,
+      email,
+      phone,
+      vehicle_number: vehicle,
+      password,
+    });
+    setCreating(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success('Driver onboarded');
+    setName('');
+    setEmail('');
+    setPhone('');
+    setVehicle('');
+    setPassword('');
+  }
+
+  function copyTrackingLink(token: string) {
+    const url = `${window.location.origin}/track/${token}`;
+    navigator.clipboard.writeText(url);
+    toast.success('Public tracking link copied');
+  }
+
+  async function handleToggle(d: DriverRow) {
+    const res = await toggleDriverTrackingAction(d.driver_id, !d.is_active);
+    if (res.error) toast.error(res.error);
+    else toast.success(d.is_active ? 'Tracking paused' : 'Tracking enabled');
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">Truck Drivers</h1>
+        <p className="text-sm text-slate-500">
+          Onboard truck drivers and share public live-tracking links with traders and vendors.
+        </p>
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex items-center gap-2 font-semibold text-slate-900 mb-4">
+          <Truck className="h-5 w-5 text-amber-600" />
+          <h2>Onboard New Driver</h2>
+        </div>
+
+        <form onSubmit={handleCreate} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <input
+            required
+            placeholder="Driver Name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+          />
+          <input
+            required
+            type="email"
+            placeholder="Email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+          />
+          <input
+            placeholder="Phone (opt)"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+          />
+          <input
+            placeholder="Vehicle No. (e.g. UP70AB1234)"
+            value={vehicle}
+            onChange={(e) => setVehicle(e.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+          />
+          <input
+            required
+            type="password"
+            minLength={6}
+            placeholder="Temp Password (6+)"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+          />
+          <button
+            type="submit"
+            disabled={creating}
+            className="sm:col-span-2 lg:col-span-5 flex items-center justify-center gap-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold py-2 text-sm"
+          >
+            {creating && <Loader2 className="h-4 w-4 animate-spin" />}
+            Create Driver Account
+          </button>
+        </form>
+      </div>
+
+      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Driver</th>
+                <th className="px-4 py-3">Vehicle</th>
+                <th className="px-4 py-3">Last Location</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Public Tracking</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {drivers.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                    No drivers onboarded yet.
+                  </td>
+                </tr>
+              ) : (
+                drivers.map((d) => (
+                  <tr key={d.driver_id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-slate-900">{d.full_name}</p>
+                      <p className="text-xs text-slate-500">{d.email}</p>
+                    </td>
+                    <td className="px-4 py-3 text-slate-700 font-mono text-xs">
+                      {d.vehicle_number ?? '—'}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-600">
+                      {d.last_latitude != null && d.last_longitude != null ? (
+                        <div>
+                          <span className="font-mono">
+                            {d.last_latitude.toFixed(5)}, {d.last_longitude.toFixed(5)}
+                          </span>
+                          <p className="text-[11px] text-slate-400">
+                            {d.last_updated_at
+                              ? new Date(d.last_updated_at).toLocaleString()
+                              : ''}
+                          </p>
+                        </div>
+                      ) : (
+                        'Waiting for GPS...'
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                          d.is_active
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-red-50 text-red-700 border border-red-200'
+                        }`}
+                      >
+                        {d.is_active ? 'Active' : 'Paused'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-right space-x-2">
+                      <button
+                        onClick={() => copyTrackingLink(d.tracking_token)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-100"
+                      >
+                        <Copy className="h-3.5 w-3.5 text-amber-600" />
+                        Copy Link
+                      </button>
+                      <a
+                        href={`/track/${d.tracking_token}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-100"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Open
+                      </a>
+                      <button
+                        onClick={() => handleToggle(d)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-100"
+                      >
+                        {d.is_active ? (
+                          <ShieldOff className="h-3.5 w-3.5 text-red-500" />
+                        ) : (
+                          <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
+                        )}
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

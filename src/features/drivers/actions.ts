@@ -1,0 +1,152 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
+import { requireAdmin } from '@/lib/auth/dal';
+import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+
+const createDriverSchema = z.object({
+  name: z.string().min(2, 'Name is required'),
+  email: z.string().email('Valid email is required'),
+  phone: z.string().optional(),
+  vehicle_number: z.string().optional(),
+  password: z.string().min(6, 'Password must be at least 6 characters'),
+});
+
+export async function createDriverAction(formData: {
+  name: string;
+  email: string;
+  phone?: string;
+  vehicle_number?: string;
+  password: string;
+}) {
+  const session = await requireAdmin();
+  const parsed = createDriverSchema.safeParse(formData);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? 'Invalid driver data' };
+  }
+
+  let adminClient;
+  try {
+    adminClient = createAdminClient();
+  } catch (err) {
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Service role key not configured on server',
+    };
+  }
+
+  const { data: authData, error: authError } =
+    await adminClient.auth.admin.createUser({
+      email: parsed.data.email.trim(),
+      password: parsed.data.password,
+      email_confirm: true,
+      user_metadata: { name: parsed.data.name.trim() },
+    });
+
+  if (authError || !authData.user) {
+    return { error: authError?.message ?? 'Failed to create driver auth user' };
+  }
+
+  const userId = authData.user.id;
+  const supabase = await createClient();
+
+  const { error: profileError } = await supabase.from('profiles').upsert({
+    id: userId,
+    full_name: parsed.data.name.trim(),
+    email: parsed.data.email.trim(),
+    phone: parsed.data.phone?.trim() || null,
+    role: 'driver',
+    is_active: true,
+    status: 'active',
+  });
+
+  if (profileError) return { error: profileError.message };
+
+  await supabase.from('user_roles').upsert({
+    user_id: userId,
+    role: 'driver',
+    status: 'active',
+  });
+
+  await supabase.from('driver_tracking').upsert({
+    driver_id: userId,
+    vehicle_number: parsed.data.vehicle_number?.trim() || null,
+    is_active: true,
+  });
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'CREATE_DRIVER',
+    entity_type: 'profile',
+    entity_id: userId,
+    metadata: {
+      email: parsed.data.email.trim(),
+      vehicle_number: parsed.data.vehicle_number?.trim() || null,
+    },
+  });
+
+  revalidatePath('/admin/drivers');
+  return { success: true };
+}
+
+export async function toggleDriverTrackingAction(
+  driverId: string,
+  isActive: boolean
+) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from('driver_tracking')
+    .update({ is_active: isActive })
+    .eq('driver_id', driverId);
+
+  if (error) return { error: error.message };
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'TOGGLE_DRIVER_TRACKING',
+    entity_type: 'driver_tracking',
+    entity_id: driverId,
+    metadata: { is_active: isActive },
+  });
+
+  revalidatePath('/admin/drivers');
+  return { success: true };
+}
+
+export async function addCheckpointAction(formData: {
+  driver_id: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  is_destination: boolean;
+}) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  const { error } = await supabase.from('driver_checkpoints').insert({
+    driver_id: formData.driver_id,
+    name: formData.name.trim(),
+    latitude: formData.latitude,
+    longitude: formData.longitude,
+    is_destination: formData.is_destination,
+  });
+
+  if (error) return { error: error.message };
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'ADD_DRIVER_CHECKPOINT',
+    entity_type: 'driver_checkpoints',
+    entity_id: formData.driver_id,
+    metadata: { name: formData.name.trim(), is_destination: formData.is_destination },
+  });
+
+  revalidatePath('/admin/drivers');
+  return { success: true };
+}

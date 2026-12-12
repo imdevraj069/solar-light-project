@@ -1,0 +1,37 @@
+import { createClient } from '@/lib/supabase/server';
+import {
+  SurveysClient,
+  type SurveyWithRelations,
+} from '@/features/surveys/surveys-client';
+import type { Project, Village, Profile, ProjectAgent } from '@/types/database';
+
+export default async function SurveysPage() {
+  const supabase = await createClient();
+
+  const [
+    { data: surveys },
+    { data: projects },
+    { data: villages },
+    { data: agents },
+    { data: assignments },
+  ] = await Promise.all([
+    supabase
+      .from('surveys')
+      .select('*, survey_media(drive_file_id)')
+      .order('captured_at', { ascending: false }),
+    supabase.from('projects').select('*').order('name', { ascending: true }),
+    supabase.from('villages').select('*').order('name', { ascending: true }),
+    supabase.from('profiles').select('*'),
+    supabase.from('project_agents').select('*').eq('status', 'active'),
+  ]);
+
+  return (
+    <SurveysClient
+      surveys={(surveys as SurveyWithRelations[]) ?? []}
+      projects={(projects as Project[]) ?? []}
+      villages={(villages as Village[]) ?? []}
+      agents={(agents as Profile[]) ?? []}
+      assignments={(assignments as ProjectAgent[]) ?? []}
+    />
+  );
+}

@@ -1,0 +1,29 @@
+import { createClient } from '@/lib/supabase/server';
+import { DriversClient, type DriverRow } from '@/features/drivers/drivers-client';
+
+export default async function DriversPage() {
+  const supabase = await createClient();
+
+  const [{ data: tracking }, { data: profiles }] = await Promise.all([
+    supabase.from('driver_tracking').select('*').order('created_at', { ascending: false }),
+    supabase.from('profiles').select('id, full_name, email, phone').eq('role', 'driver'),
+  ]);
+
+  const rows: DriverRow[] = (tracking ?? []).map((t) => {
+    const prof = profiles?.find((p) => p.id === t.driver_id);
+    return {
+      driver_id: t.driver_id,
+      vehicle_number: t.vehicle_number,
+      tracking_token: t.tracking_token,
+      is_active: t.is_active,
+      last_latitude: t.last_latitude,
+      last_longitude: t.last_longitude,
+      last_updated_at: t.last_updated_at,
+      full_name: prof?.full_name ?? 'Driver',
+      email: prof?.email ?? '—',
+      phone: prof?.phone ?? null,
+    };
+  });
+
+  return <DriversClient drivers={rows} />;
+}
