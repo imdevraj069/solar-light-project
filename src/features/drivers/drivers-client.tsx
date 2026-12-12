@@ -311,15 +311,13 @@ export function DriversClient({ drivers }: { drivers: DriverRow[] }) {
               />
               <div className="grid grid-cols-2 gap-2">
                 <input
-                  required
-                  placeholder="Latitude"
+                  placeholder="Latitude (auto-filled from URL)"
                   value={cpLat}
                   onChange={(e) => setCpLat(e.target.value)}
                   className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
                 />
                 <input
-                  required
-                  placeholder="Longitude"
+                  placeholder="Longitude (auto-filled from URL)"
                   value={cpLng}
                   onChange={(e) => setCpLng(e.target.value)}
                   className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
