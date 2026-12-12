@@ -124,6 +124,7 @@ export async function addCheckpointAction(formData: {
   name: string;
   latitude: number;
   longitude: number;
+  is_origin: boolean;
   is_destination: boolean;
 }) {
   const session = await requireAdmin();
@@ -134,6 +135,7 @@ export async function addCheckpointAction(formData: {
     name: formData.name.trim(),
     latitude: formData.latitude,
     longitude: formData.longitude,
+    is_origin: formData.is_origin,
     is_destination: formData.is_destination,
   });
 

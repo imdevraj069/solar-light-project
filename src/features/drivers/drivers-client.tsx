@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { Truck, Copy, ExternalLink, Loader2, ShieldCheck, ShieldOff } from 'lucide-react';
+import { Truck, Copy, ExternalLink, Loader2, ShieldCheck, ShieldOff, MapPinPlus, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { createDriverAction, toggleDriverTrackingAction } from './actions';
+import { createDriverAction, toggleDriverTrackingAction, addCheckpointAction } from './actions';
 
 export interface DriverRow {
   driver_id: string;
@@ -25,6 +25,55 @@ export function DriversClient({ drivers }: { drivers: DriverRow[] }) {
   const [vehicle, setVehicle] = useState('');
   const [password, setPassword] = useState('');
   const [creating, setCreating] = useState(false);
+
+  // Route & Checkpoints Modal
+  const [routeDriver, setRouteDriver] = useState<DriverRow | null>(null);
+  const [cpType, setCpType] = useState<'origin' | 'checkpoint' | 'destination'>('origin');
+  const [cpName, setCpName] = useState('');
+  const [gmapUrl, setGmapUrl] = useState('');
+  const [cpLat, setCpLat] = useState('');
+  const [cpLng, setCpLng] = useState('');
+  const [savingCp, setSavingCp] = useState(false);
+
+  function parseGmapUrl(url: string) {
+    setGmapUrl(url);
+    const match = url.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || url.match(/[?&]q=(-?\d+\.\d+),(-?\d+\.\d+)/);
+    if (match) {
+      setCpLat(match[1]);
+      setCpLng(match[2]);
+      toast.success('Coordinates extracted from Google Maps URL');
+    }
+  }
+
+  async function handleAddCheckpoint(e: React.FormEvent) {
+    e.preventDefault();
+    if (!routeDriver) return;
+    const lat = Number(cpLat);
+    const lng = Number(cpLng);
+    if (Number.isNaN(lat) || Number.isNaN(lng)) {
+      toast.error('Enter valid Latitude & Longitude or a Google Maps URL');
+      return;
+    }
+    setSavingCp(true);
+    const res = await addCheckpointAction({
+      driver_id: routeDriver.driver_id,
+      name: cpName,
+      latitude: lat,
+      longitude: lng,
+      is_origin: cpType === 'origin',
+      is_destination: cpType === 'destination',
+    });
+    setSavingCp(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(`${cpType} added for ${routeDriver.full_name}`);
+    setCpName('');
+    setGmapUrl('');
+    setCpLat('');
+    setCpLng('');
+  }
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -182,6 +231,13 @@ export function DriversClient({ drivers }: { drivers: DriverRow[] }) {
                     </td>
                     <td className="px-4 py-3 text-right space-x-2">
                       <button
+                        onClick={() => setRouteDriver(d)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-100"
+                      >
+                        <MapPinPlus className="h-3.5 w-3.5 text-purple-600" />
+                        Route
+                      </button>
+                      <button
                         onClick={() => copyTrackingLink(d.tracking_token)}
                         className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-100"
                       >
@@ -215,6 +271,71 @@ export function DriversClient({ drivers }: { drivers: DriverRow[] }) {
           </table>
         </div>
       </div>
+
+      {routeDriver && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold text-slate-900">
+                Add Route Point: {routeDriver.full_name}
+              </h3>
+              <button
+                onClick={() => setRouteDriver(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={handleAddCheckpoint} className="space-y-3">
+              <select
+                value={cpType}
+                onChange={(e) => setCpType(e.target.value as 'origin' | 'checkpoint' | 'destination')}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+              >
+                <option value="origin">Origin (1 km Start Lock)</option>
+                <option value="checkpoint">Checkpoint (2 km Auto-Cross)</option>
+                <option value="destination">Destination (2 km Stop Lock)</option>
+              </select>
+              <input
+                required
+                placeholder="Location Name (e.g. Prayagraj Warehouse)"
+                value={cpName}
+                onChange={(e) => setCpName(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+              />
+              <input
+                placeholder="Paste Google Maps URL (auto-extracts coords)"
+                value={gmapUrl}
+                onChange={(e) => parseGmapUrl(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  required
+                  placeholder="Latitude"
+                  value={cpLat}
+                  onChange={(e) => setCpLat(e.target.value)}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                />
+                <input
+                  required
+                  placeholder="Longitude"
+                  value={cpLng}
+                  onChange={(e) => setCpLng(e.target.value)}
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingCp}
+                className="w-full rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold py-2 text-sm"
+              >
+                {savingCp ? 'Saving...' : 'Save Route Point'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
