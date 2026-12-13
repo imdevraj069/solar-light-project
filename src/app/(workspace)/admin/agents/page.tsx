@@ -9,7 +9,7 @@ export default async function AgentsPage() {
 
   const [{ data: agents }, { data: projects }, { data: assignments }] =
     await Promise.all([
-      supabase.from('profiles').select('*').order('created_at', { ascending: false }),
+      supabase.from('profiles').select('*').eq('role', 'agent').order('created_at', { ascending: false }),
       supabase.from('projects').select('*').order('name', { ascending: true }),
       supabase.from('project_agents').select('*'),
     ]);
