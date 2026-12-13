@@ -7,12 +7,13 @@ import {
   CheckCircle2,
   XCircle,
   ArrowLeftRight,
+  Trash2,
   X,
   ExternalLink,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Project, Village, Survey, SurveyMedia, Profile, ProjectAgent } from '@/types/database';
-import { submitSurveyReviewAction } from './actions';
+import { submitSurveyReviewAction, deleteSurveyAction } from './actions';
 
 export interface SurveyWithRelations extends Survey {
   survey_media?: Pick<SurveyMedia, 'drive_file_id' | 'thumbnail_drive_file_id'>[];
@@ -24,6 +25,7 @@ interface SurveysClientProps {
   villages: Village[];
   agents: Profile[];
   assignments: ProjectAgent[];
+  isSuperAdmin: boolean;
 }
 
 export function SurveysClient({
@@ -32,6 +34,7 @@ export function SurveysClient({
   villages,
   agents,
   assignments,
+  isSuperAdmin,
 }: SurveysClientProps) {
   const [search, setSearch] = useState('');
   const [projectFilter, setProjectFilter] = useState('all');
@@ -333,6 +336,26 @@ export function SurveysClient({
             />
 
             <div className="flex flex-wrap gap-2 justify-end">
+              {isSuperAdmin && (
+                <button
+                  disabled={submitting}
+                  onClick={async () => {
+                    if (!confirm(`Delete survey ${selectedSurvey.pole_id}?`)) return;
+                    setSubmitting(true);
+                    const res = await deleteSurveyAction(selectedSurvey.id);
+                    setSubmitting(false);
+                    if (res.error) toast.error(res.error);
+                    else {
+                      toast.success('Survey deleted');
+                      setSelectedSurvey(null);
+                    }
+                  }}
+                  className="mr-auto inline-flex items-center gap-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white px-3 py-2 text-xs font-medium"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Delete Survey
+                </button>
+              )}
               <button
                 disabled={submitting}
                 onClick={() => handleReview('rejected')}

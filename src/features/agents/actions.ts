@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { requireAdmin } from '@/lib/auth/dal';
+import { requireAdmin, requireSuperAdmin } from '@/lib/auth/dal';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 
@@ -221,5 +221,25 @@ export async function changeAgentPasswordAction(formData: {
     entity_id: formData.agentId,
   });
 
+  return { success: true };
+}
+
+export async function deleteUserAction(userId: string) {
+  const session = await requireSuperAdmin();
+  const adminClient = createAdminClient();
+
+  const { error } = await adminClient.auth.admin.deleteUser(userId);
+  if (error) return { error: error.message };
+
+  const supabase = await createClient();
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'DELETE_USER',
+    entity_type: 'profile',
+    entity_id: userId,
+  });
+
+  revalidatePath('/admin/agents');
+  revalidatePath('/admin/drivers');
   return { success: true };
 }

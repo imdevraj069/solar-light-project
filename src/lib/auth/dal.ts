@@ -8,6 +8,7 @@ export interface SessionContext {
   email: string;
   profile: Profile | null;
   roles: AppRole[];
+  isSuperAdmin: boolean;
 }
 
 export const getSessionContext = cache(async (): Promise<SessionContext | null> => {
@@ -41,6 +42,7 @@ export const getSessionContext = cache(async (): Promise<SessionContext | null> 
     email: user.email ?? '',
     profile: (profile as Profile | null) ?? null,
     roles,
+    isSuperAdmin: roles.includes('super_admin'),
   };
 });
 
@@ -61,5 +63,13 @@ export async function requireAdmin(): Promise<SessionContext> {
     redirect('/login?error=unauthorized');
   }
 
+  return session;
+}
+
+export async function requireSuperAdmin(): Promise<SessionContext> {
+  const session = await requireAdmin();
+  if (!session.isSuperAdmin) {
+    throw new Error('Forbidden: Super Admin access required');
+  }
   return session;
 }

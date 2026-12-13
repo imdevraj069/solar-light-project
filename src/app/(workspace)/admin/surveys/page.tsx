@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server';
+import { requireAdmin } from '@/lib/auth/dal';
 import {
   SurveysClient,
   type SurveyWithRelations,
@@ -6,6 +7,7 @@ import {
 import type { Project, Village, Profile, ProjectAgent } from '@/types/database';
 
 export default async function SurveysPage() {
+  const session = await requireAdmin();
   const supabase = await createClient();
 
   const [
@@ -32,6 +34,7 @@ export default async function SurveysPage() {
       villages={(villages as Village[]) ?? []}
       agents={(agents as Profile[]) ?? []}
       assignments={(assignments as ProjectAgent[]) ?? []}
+      isSuperAdmin={session.isSuperAdmin}
     />
   );
 }

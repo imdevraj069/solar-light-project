@@ -1,8 +1,10 @@
 import { createClient } from '@/lib/supabase/server';
+import { requireAdmin } from '@/lib/auth/dal';
 import { AgentsClient } from '@/features/agents/agents-client';
 import type { Profile, Project, ProjectAgent } from '@/types/database';
 
 export default async function AgentsPage() {
+  const session = await requireAdmin();
   const supabase = await createClient();
 
   const [{ data: agents }, { data: projects }, { data: assignments }] =
@@ -17,6 +19,7 @@ export default async function AgentsPage() {
       agents={(agents as Profile[]) ?? []}
       projects={(projects as Project[]) ?? []}
       assignments={(assignments as ProjectAgent[]) ?? []}
+      isSuperAdmin={session.isSuperAdmin}
     />
   );
 }

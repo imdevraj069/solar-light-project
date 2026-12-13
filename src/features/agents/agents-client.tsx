@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { UserPlus, Loader2, ShieldCheck, ShieldOff, Pencil, KeyRound, X } from 'lucide-react';
+import { UserPlus, Loader2, ShieldCheck, ShieldOff, Pencil, KeyRound, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Profile, Project, ProjectAgent } from '@/types/database';
 import {
@@ -10,18 +10,21 @@ import {
   assignAgentProjectAction,
   updateAgentAction,
   changeAgentPasswordAction,
+  deleteUserAction,
 } from './actions';
 
 interface AgentsClientProps {
   agents: Profile[];
   projects: Project[];
   assignments: ProjectAgent[];
+  isSuperAdmin: boolean;
 }
 
 export function AgentsClient({
   agents,
   projects,
   assignments,
+  isSuperAdmin,
 }: AgentsClientProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -317,6 +320,20 @@ export function AgentsClient({
                             </>
                           )}
                         </button>
+                        {isSuperAdmin && (
+                          <button
+                            onClick={async () => {
+                              if (!confirm(`Delete user ${agent.email}?`)) return;
+                              const res = await deleteUserAction(agent.id);
+                              if (res.error) toast.error(res.error);
+                              else toast.success('User deleted');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-xs text-red-400 hover:bg-red-500/20"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
