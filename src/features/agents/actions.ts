@@ -64,7 +64,10 @@ export async function createAgentAction(formData: {
     status: 'active',
   });
 
-  if (profileError) return { error: profileError.message };
+  if (profileError) {
+    await adminClient.auth.admin.deleteUser(userId);
+    return { error: profileError.message };
+  }
 
   await supabase.from('user_roles').upsert({
     user_id: userId,

@@ -34,38 +34,16 @@ export async function submitSurveyReviewAction(formData: {
 
   const supabase = await createClient();
 
-  const { error: reviewError } = await supabase.from('survey_reviews').insert({
-    survey_id: parsed.data.survey_id,
-    reviewer_id: session.userId,
-    decision: parsed.data.decision,
-    reason: parsed.data.reason?.trim() || null,
-    suggested_latitude: parsed.data.suggested_latitude ?? null,
-    suggested_longitude: parsed.data.suggested_longitude ?? null,
+  const { error } = await supabase.rpc('submit_survey_review', {
+    p_survey_id: parsed.data.survey_id,
+    p_reviewer_id: session.userId,
+    p_decision: parsed.data.decision,
+    p_reason: parsed.data.reason?.trim() || null,
+    p_suggested_lat: parsed.data.suggested_latitude ?? null,
+    p_suggested_lng: parsed.data.suggested_longitude ?? null,
   });
 
-  if (reviewError) return { error: reviewError.message };
-
-  const { error: updateError } = await supabase
-    .from('surveys')
-    .update({
-      review_status: parsed.data.decision,
-      suggested_latitude: parsed.data.suggested_latitude ?? null,
-      suggested_longitude: parsed.data.suggested_longitude ?? null,
-    })
-    .eq('id', parsed.data.survey_id);
-
-  if (updateError) return { error: updateError.message };
-
-  await supabase.from('audit_logs').insert({
-    actor_id: session.userId,
-    action: 'REVIEW_SURVEY',
-    entity_type: 'survey',
-    entity_id: parsed.data.survey_id,
-    metadata: {
-      decision: parsed.data.decision,
-      reason: parsed.data.reason?.trim() || null,
-    },
-  });
+  if (error) return { error: error.message };
 
   revalidatePath('/admin/surveys');
   revalidatePath('/admin/locations');
