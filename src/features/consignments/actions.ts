@@ -1,0 +1,97 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { requireAdmin } from '@/lib/auth/dal';
+import { createClient } from '@/lib/supabase/server';
+
+export async function createSupplyPackageAction(formData: {
+  project_id: string;
+  trader_org_id: string;
+  vendor_org_id: string;
+}) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from('supply_packages')
+    .insert({
+      project_id: formData.project_id,
+      trader_org_id: formData.trader_org_id,
+      vendor_org_id: formData.vendor_org_id,
+      status: 'active',
+    })
+    .select()
+    .single();
+
+  if (error) return { error: error.message };
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'CREATE_SUPPLY_PACKAGE',
+    entity_type: 'supply_packages',
+    entity_id: data.id,
+  });
+
+  revalidatePath('/admin/consignments');
+  return { data };
+}
+
+export async function createConsignmentAction(formData: {
+  supply_package_id: string;
+  consignment_number: string;
+  vehicle_number?: string;
+  eway_bill_no?: string;
+}) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from('consignments')
+    .insert({
+      supply_package_id: formData.supply_package_id,
+      consignment_number: formData.consignment_number.trim(),
+      vehicle_number: formData.vehicle_number?.trim() || null,
+      eway_bill_no: formData.eway_bill_no?.trim() || null,
+      status: 'submitted',
+    })
+    .select()
+    .single();
+
+  if (error) return { error: error.message };
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'CREATE_CONSIGNMENT',
+    entity_type: 'consignments',
+    entity_id: data.id,
+  });
+
+  revalidatePath('/admin/consignments');
+  return { data };
+}
+
+export async function updateConsignmentStatusAction(
+  consignmentId: string,
+  status: 'cleared' | 'in_transit' | 'received' | 'disputed'
+) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from('consignments')
+    .update({ status })
+    .eq('id', consignmentId);
+
+  if (error) return { error: error.message };
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'UPDATE_CONSIGNMENT_STATUS',
+    entity_type: 'consignments',
+    entity_id: consignmentId,
+    metadata: { status },
+  });
+
+  revalidatePath('/admin/consignments');
+  return { success: true };
+}

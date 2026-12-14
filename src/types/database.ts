@@ -133,3 +133,29 @@ export interface ClusterLocation {
   survey_id: string;
   added_at: string;
 }
+
+export interface Organization {
+  id: string;
+  name: string;
+  type: 'trader' | 'vendor';
+  gst_number: string | null;
+  status: 'active' | 'inactive';
+  created_at: string;
+}
+
+export interface OrganizationMember {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  org_role: 'owner' | 'manager' | 'staff';
+  status: 'active' | 'inactive';
+  created_at: string;
+}
+
+export interface ProjectParticipant {
+  id: string;
+  project_id: string;
+  organization_id: string;
+  role: 'trader' | 'vendor';
+  assigned_at: string;
+}

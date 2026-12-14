@@ -5,11 +5,15 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
   FolderKanban,
+  Building2,
   Users,
   Truck,
   ClipboardCheck,
   MapPin,
   Layers,
+  Package,
+  Wrench,
+  FileBarChart,
   Settings,
   LogOut,
   Sun,
@@ -24,11 +28,15 @@ import { toast } from 'sonner';
 const navItems = [
   { href: '/admin', label: 'Overview', icon: LayoutDashboard },
   { href: '/admin/projects', label: 'Projects & Villages', icon: FolderKanban },
+  { href: '/admin/partners', label: 'Partners', icon: Building2 },
   { href: '/admin/agents', label: 'Agents', icon: Users },
   { href: '/admin/drivers', label: 'Truck Drivers', icon: Truck },
   { href: '/admin/surveys', label: 'Surveys & Review', icon: ClipboardCheck },
   { href: '/admin/clusters', label: 'Location Clusters', icon: Layers },
   { href: '/admin/locations', label: 'Locations Map', icon: MapPin },
+  { href: '/admin/consignments', label: 'Consignments', icon: Package },
+  { href: '/admin/installations', label: 'Installations & QC', icon: Wrench },
+  { href: '/admin/reports', label: 'Reports & MIS', icon: FileBarChart },
   { href: '/admin/settings', label: 'Settings & Audit', icon: Settings },
 ];
 
