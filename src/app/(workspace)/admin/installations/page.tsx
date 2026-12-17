@@ -1,66 +1,44 @@
 import { createClient } from '@/lib/supabase/server';
-import { Wrench } from 'lucide-react';
+import { InstallationsClient } from '@/features/installations/installations-client';
 
 export default async function InstallationsPage() {
   const supabase = await createClient();
-  const [{ data: tasks }, { data: qc }] = await Promise.all([
-    supabase.from('installation_tasks').select('*').order('created_at', { ascending: false }),
-    supabase.from('qc_inspections').select('*').order('created_at', { ascending: false }),
-  ]);
+  const [{ data: tasks }, { data: qc }, { data: approvedSurveys }, { data: installerRoles }] =
+    await Promise.all([
+      supabase
+        .from('installation_tasks')
+        .select('*, surveys(pole_id, village_name), installation_evidence(id, drive_file_id, remarks)')
+        .order('created_at', { ascending: false }),
+      supabase.from('qc_inspections').select('*').order('created_at', { ascending: false }),
+      supabase.from('surveys').select('id, pole_id, village_name').eq('review_status', 'approved').order('pole_id'),
+      supabase.from('user_roles').select('user_id, profiles(full_name, email)').eq('role', 'installer').eq('status', 'active'),
+    ]);
+
+  const surveyOpts = (approvedSurveys ?? []).map((s) => ({
+    id: s.id,
+    label: `${s.pole_id} (${s.village_name ?? 'Site'})`,
+  }));
+  const installerOpts = (installerRoles ?? []).map((i) => {
+    const prof = i.profiles as unknown as { full_name: string | null; email: string | null } | null;
+    return { id: i.user_id, label: prof?.full_name || prof?.email || i.user_id };
+  });
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          Installations & QC
+          Installations &amp; QC
         </h1>
         <p className="text-sm text-slate-500">
-          13-stage site installation progress and quality inspection records.
+          Site installation task assignment, Drive evidence review, and quality inspection records.
         </p>
       </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center gap-2 font-semibold text-slate-900 mb-3">
-            <Wrench className="h-5 w-5 text-amber-600" />
-            <h2>Installation Tasks ({tasks?.length ?? 0})</h2>
-          </div>
-          {!tasks || tasks.length === 0 ? (
-            <p className="text-xs text-slate-500 py-6 text-center">
-              No installation tasks assigned yet.
-            </p>
-          ) : (
-            <div className="divide-y divide-slate-100 text-xs">
-              {tasks.map((t) => (
-                <div key={t.id} className="py-2.5 flex justify-between">
-                  <span className="font-medium text-slate-900">{t.stage_name}</span>
-                  <span className="capitalize text-slate-600">{t.status.replace('_', ' ')}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-          <h2 className="font-semibold text-slate-900 mb-3">
-            QC Inspections ({qc?.length ?? 0})
-          </h2>
-          {!qc || qc.length === 0 ? (
-            <p className="text-xs text-slate-500 py-6 text-center">
-              No QC inspections recorded yet.
-            </p>
-          ) : (
-            <div className="divide-y divide-slate-100 text-xs">
-              {qc.map((q) => (
-                <div key={q.id} className="py-2.5 flex justify-between">
-                  <span className="font-mono text-slate-700">{q.survey_id.slice(0, 8)}</span>
-                  <span className="capitalize text-slate-600">{q.status}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
+      <InstallationsClient
+        tasks={(tasks ?? []) as unknown as Parameters<typeof InstallationsClient>[0]['tasks']}
+        qc={(qc ?? []) as unknown as Parameters<typeof InstallationsClient>[0]['qc']}
+        approvedSurveys={surveyOpts}
+        installers={installerOpts}
+      />
     </div>
   );
 }

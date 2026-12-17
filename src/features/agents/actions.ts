@@ -69,17 +69,27 @@ export async function createAgentAction(formData: {
     return { error: profileError.message };
   }
 
-  await supabase.from('user_roles').upsert({
+  const { error: roleError } = await supabase.from('user_roles').upsert({
     user_id: userId,
     role: 'agent',
     status: 'active',
   });
 
-  await supabase.from('project_agents').upsert({
+  if (roleError) {
+    await adminClient.auth.admin.deleteUser(userId);
+    return { error: roleError.message };
+  }
+
+  const { error: assignError } = await supabase.from('project_agents').upsert({
     project_id: parsed.data.project_id,
     agent_id: userId,
     status: 'active',
   });
+
+  if (assignError) {
+    await adminClient.auth.admin.deleteUser(userId);
+    return { error: assignError.message };
+  }
 
   await supabase.from('audit_logs').insert({
     actor_id: session.userId,

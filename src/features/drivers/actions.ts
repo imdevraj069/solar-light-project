@@ -69,17 +69,27 @@ export async function createDriverAction(formData: {
     return { error: profileError.message };
   }
 
-  await supabase.from('user_roles').upsert({
+  const { error: roleError } = await supabase.from('user_roles').upsert({
     user_id: userId,
     role: 'driver',
     status: 'active',
   });
 
-  await supabase.from('driver_tracking').upsert({
+  if (roleError) {
+    await adminClient.auth.admin.deleteUser(userId);
+    return { error: roleError.message };
+  }
+
+  const { error: trackError } = await supabase.from('driver_tracking').upsert({
     driver_id: userId,
     vehicle_number: parsed.data.vehicle_number?.trim() || null,
     is_active: true,
   });
+
+  if (trackError) {
+    await adminClient.auth.admin.deleteUser(userId);
+    return { error: trackError.message };
+  }
 
   await supabase.from('audit_logs').insert({
     actor_id: session.userId,
@@ -95,6 +105,7 @@ export async function createDriverAction(formData: {
   revalidatePath('/admin/drivers');
   return { success: true };
 }
+
 
 export async function toggleDriverTrackingAction(
   driverId: string,
@@ -121,6 +132,7 @@ export async function toggleDriverTrackingAction(
   revalidatePath('/admin/drivers');
   return { success: true };
 }
+
 
 export async function addCheckpointAction(formData: {
   driver_id: string;
@@ -156,6 +168,7 @@ export async function addCheckpointAction(formData: {
   return { success: true };
 }
 
+
 export async function deleteCheckpointAction(checkpointId: string) {
   const session = await requireAdmin();
   const supabase = await createClient();
@@ -177,6 +190,7 @@ export async function deleteCheckpointAction(checkpointId: string) {
   revalidatePath('/admin/drivers');
   return { success: true };
 }
+
 
 export async function updateCheckpointAction(formData: {
   id: string;
@@ -214,4 +228,28 @@ export async function updateCheckpointAction(formData: {
 
   revalidatePath('/admin/drivers');
   return { success: true };
+}
+
+
+export async function abortTripAndReplaceAction(formData: {
+  tripId: string;
+  reason: string;
+  newDriverId?: string;
+  newVehicleNumber?: string;
+}) {
+  await requireAdmin();
+  const supabase = await createClient();
+
+  const { data: replacementTripId, error } = await supabase.rpc('abort_trip_and_replace', {
+    p_trip_id: formData.tripId,
+    p_reason: formData.reason.trim(),
+    p_new_driver_id: formData.newDriverId ?? null,
+    p_new_vehicle_number: formData.newVehicleNumber?.trim() || null,
+  });
+
+  if (error) return { error: error.message };
+
+  revalidatePath('/admin/drivers');
+  revalidatePath('/admin/consignments');
+  return { replacementTripId };
 }

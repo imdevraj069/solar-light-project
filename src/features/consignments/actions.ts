@@ -95,3 +95,38 @@ export async function updateConsignmentStatusAction(
   revalidatePath('/admin/consignments');
   return { success: true };
 }
+
+export async function approveConsignmentDispatchAction(formData: {
+  consignmentId: string;
+  driverId: string;
+  vehicleNumber: string;
+  originName?: string;
+  originLat?: number;
+  originLng?: number;
+  destinationName?: string;
+  destinationLat?: number;
+  destinationLng?: number;
+  idempotencyKey?: string;
+}) {
+  await requireAdmin();
+  const supabase = await createClient();
+
+  const { data: tripId, error } = await supabase.rpc('approve_consignment_dispatch', {
+    p_consignment_id: formData.consignmentId,
+    p_driver_id: formData.driverId,
+    p_vehicle_number: formData.vehicleNumber,
+    p_origin_name: formData.originName ?? 'Dispatch Warehouse',
+    p_origin_lat: formData.originLat ?? null,
+    p_origin_lng: formData.originLng ?? null,
+    p_dest_name: formData.destinationName ?? 'Project Site',
+    p_dest_lat: formData.destinationLat ?? null,
+    p_dest_lng: formData.destinationLng ?? null,
+    p_idempotency_key: formData.idempotencyKey ?? null,
+  });
+
+  if (error) return { error: error.message };
+
+  revalidatePath('/admin/consignments');
+  revalidatePath('/admin/drivers');
+  return { tripId };
+}

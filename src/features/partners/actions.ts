@@ -74,6 +74,20 @@ export async function addOrgMemberAction(formData: {
     return { error: parsed.error.issues[0]?.message ?? 'Invalid member data' };
   }
 
+  const supabase = await createClient();
+
+  // Always derive org_type from the database, never trust client input
+  const { data: orgRow, error: orgLookupError } = await supabase
+    .from('organizations')
+    .select('type')
+    .eq('id', parsed.data.organization_id)
+    .single();
+
+  if (orgLookupError || !orgRow) {
+    return { error: 'Organization not found' };
+  }
+  const verifiedOrgType = orgRow.type as 'trader' | 'vendor';
+
   const adminClient = createAdminClient();
   const { data: authData, error: authError } =
     await adminClient.auth.admin.createUser({
@@ -88,14 +102,13 @@ export async function addOrgMemberAction(formData: {
   }
 
   const userId = authData.user.id;
-  const supabase = await createClient();
 
   const { error: profileError } = await supabase.from('profiles').upsert({
     id: userId,
     full_name: parsed.data.full_name.trim(),
     email: parsed.data.email.trim(),
     phone: parsed.data.phone?.trim() || null,
-    role: parsed.data.org_type,
+    role: verifiedOrgType,
     is_active: true,
     status: 'active',
   });
@@ -105,18 +118,30 @@ export async function addOrgMemberAction(formData: {
     return { error: profileError.message };
   }
 
-  await supabase.from('user_roles').upsert({
+  const { error: roleError } = await supabase.from('user_roles').upsert({
     user_id: userId,
-    role: parsed.data.org_type,
+    role: verifiedOrgType,
     status: 'active',
   });
 
-  await supabase.from('organization_members').upsert({
-    organization_id: parsed.data.organization_id,
-    user_id: userId,
-    org_role: parsed.data.org_role,
-    status: 'active',
-  });
+  if (roleError) {
+    await adminClient.auth.admin.deleteUser(userId);
+    return { error: roleError.message };
+  }
+
+  const { error: memberError } = await supabase
+    .from('organization_members')
+    .upsert({
+      organization_id: parsed.data.organization_id,
+      user_id: userId,
+      org_role: parsed.data.org_role,
+      status: 'active',
+    });
+
+  if (memberError) {
+    await adminClient.auth.admin.deleteUser(userId);
+    return { error: memberError.message };
+  }
 
   await supabase.from('audit_logs').insert({
     actor_id: session.userId,

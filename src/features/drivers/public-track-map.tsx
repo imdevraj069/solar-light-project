@@ -19,6 +19,7 @@ interface PublicTrackMapProps {
   driverId: string;
   vehicleNumber: string | null;
   initialCheckpoints: CheckpointItem[];
+  tripId?: string;
 }
 
 export function PublicTrackMap({
@@ -26,6 +27,7 @@ export function PublicTrackMap({
   driverId,
   vehicleNumber,
   initialCheckpoints,
+  tripId,
 }: PublicTrackMapProps) {
   const [livePos, setLivePos] = useState<{
     lat: number;
@@ -38,6 +40,48 @@ export function PublicTrackMap({
   const leafletMapRef = useRef<import('leaflet').Map | null>(null);
 
   useEffect(() => {
+    // Authenticated Trip WebSocket subscriber (Redis Pub/Sub) when tripId is provided
+    let ws: WebSocket | null = null;
+    if (tripId && typeof window !== 'undefined') {
+      const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${wsProto}//${window.location.host}/api/tracking/ws?subjectType=trip&subjectId=${encodeURIComponent(tripId)}&mode=subscribe`;
+      try {
+        ws = new WebSocket(wsUrl);
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(String(ev.data)) as {
+              point?: { latitude: number; longitude: number; recordedAt?: string };
+            };
+            if (msg.point && typeof msg.point.latitude === 'number') {
+              setLivePos({
+                lat: msg.point.latitude,
+                lng: msg.point.longitude,
+                timestamp: msg.point.recordedAt ?? new Date().toISOString(),
+              });
+            }
+          } catch {
+            // ignore malformed frame
+          }
+        };
+      } catch {
+        // Fallback to HTTP recovery / Realtime
+      }
+
+      // Initial latest-position recovery
+      fetch(`/api/tracking/ws?subjectType=trip&subjectId=${encodeURIComponent(tripId)}&mode=subscribe`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.latestPosition?.latitude) {
+            setLivePos({
+              lat: d.latestPosition.latitude,
+              lng: d.latestPosition.longitude,
+              timestamp: d.latestPosition.recordedAt ?? new Date().toISOString(),
+            });
+          }
+        })
+        .catch(() => {});
+    }
+
     const supabase = createClient();
 
     const channel = supabase
@@ -76,9 +120,10 @@ export function PublicTrackMap({
       .subscribe();
 
     return () => {
+      if (ws) ws.close();
       supabase.removeChannel(channel);
     };
-  }, [token, driverId]);
+  }, [token, driverId, tripId]);
 
   useEffect(() => {
     let cancelled = false;
