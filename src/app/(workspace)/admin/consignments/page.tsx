@@ -20,15 +20,20 @@ export default async function ConsignmentsPage() {
       .order('created_at', { ascending: false }),
     supabase.from('projects').select('id, name, code').order('name'),
     supabase.from('organizations').select('id, name, type').eq('status', 'active').order('name'),
-    supabase.from('user_roles').select('user_id, profiles(full_name, email)').eq('role', 'driver').eq('status', 'active'),
+    supabase.from('user_roles').select('user_id').eq('role', 'driver').eq('status', 'active'),
   ]);
+
+  const driverIds = (driverRoles ?? []).map((d) => d.user_id as string);
+  const { data: driverProfiles } = driverIds.length > 0
+    ? await supabase.from('profiles').select('id, full_name, email').in('id', driverIds)
+    : { data: [] };
 
   const projectOpts = (projects ?? []).map((p) => ({ id: p.id, label: `${p.name} (${p.code ?? ''})` }));
   const traderOpts = (orgs ?? []).filter((o) => o.type === 'trader').map((o) => ({ id: o.id, label: o.name }));
   const vendorOpts = (orgs ?? []).filter((o) => o.type === 'vendor').map((o) => ({ id: o.id, label: o.name }));
-  const driverOpts = (driverRoles ?? []).map((d) => {
-    const prof = d.profiles as unknown as { full_name: string | null; email: string | null } | null;
-    return { id: d.user_id, label: prof?.full_name || prof?.email || d.user_id };
+  const driverOpts = driverIds.map((id) => {
+    const prof = (driverProfiles ?? []).find((p) => p.id === id);
+    return { id, label: prof?.full_name || prof?.email || id };
   });
 
   return (
