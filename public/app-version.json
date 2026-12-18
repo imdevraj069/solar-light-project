@@ -1,5 +1,5 @@
 {
-  "latestVersion": "3.0.0",
+  "latestVersion": "4.0.0",
   "downloadUrl": "https://ssprojectmanagementhub.vercel.app/solar-field-survey.apk",
-  "releaseNotes": "Major update (v3.0.0): Full 1:1 Flutter & Web form parity (E-Way Bill doc upload, Driver DL & photo, Vehicle types) and immediate mandatory update check."
+  "releaseNotes": "Major update (v4.0.0): Fixes Driver GPS foreground service crash on Android, supports multi-shipment return trip queues, and adds unified shipment loading tasks."
 }
