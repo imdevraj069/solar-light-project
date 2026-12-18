@@ -20,6 +20,7 @@ export default async function DriversPage() {
       last_latitude: t.last_latitude,
       last_longitude: t.last_longitude,
       last_updated_at: t.last_updated_at,
+      temp_password: (t as { temp_password?: string | null }).temp_password ?? null,
       full_name: prof?.full_name ?? 'Driver',
       email: prof?.email ?? '—',
       phone: prof?.phone ?? null,

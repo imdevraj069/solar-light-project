@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Truck, Copy, ExternalLink, Loader2, ShieldCheck, ShieldOff, MapPinPlus, Trash2, Pencil, X } from 'lucide-react';
+import { Truck, Copy, ExternalLink, Loader2, ShieldCheck, ShieldOff, MapPinPlus, Trash2, Pencil, X, KeyRound } from 'lucide-react';
 import { toast } from 'sonner';
-import { createDriverAction, toggleDriverTrackingAction, addCheckpointAction, updateCheckpointAction, deleteCheckpointAction } from './actions';
+import { createDriverAction, changeDriverPasswordAction, toggleDriverTrackingAction, addCheckpointAction, updateCheckpointAction, deleteCheckpointAction } from './actions';
 
 export interface DriverCheckpointRow {
   id: string;
@@ -25,6 +25,7 @@ export interface DriverRow {
   last_latitude: number | null;
   last_longitude: number | null;
   last_updated_at: string | null;
+  temp_password?: string | null;
   full_name: string;
   email: string;
   phone: string | null;
@@ -269,6 +270,7 @@ export function DriversClient({
               <tr>
                 <th className="px-4 py-3">Driver</th>
                 <th className="px-4 py-3">Vehicle</th>
+                <th className="px-4 py-3">Temp Password</th>
                 <th className="px-4 py-3">Last Location</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Public Tracking</th>
@@ -277,7 +279,7 @@ export function DriversClient({
             <tbody className="divide-y divide-slate-200">
               {drivers.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500">
                     No drivers onboarded yet.
                   </td>
                 </tr>
@@ -287,9 +289,44 @@ export function DriversClient({
                     <td className="px-4 py-3">
                       <p className="font-medium text-slate-900">{d.full_name}</p>
                       <p className="text-xs text-slate-500">{d.email}</p>
+                      {d.phone && <p className="text-[11px] text-slate-400">{d.phone}</p>}
                     </td>
                     <td className="px-4 py-3 text-slate-700 font-mono text-xs">
                       {d.vehicle_number ?? '—'}
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono rounded bg-slate-100 px-2 py-0.5 text-slate-800">
+                          {d.temp_password || '—'}
+                        </span>
+                        {d.temp_password && (
+                          <button
+                            type="button"
+                            title="Copy password"
+                            onClick={() => {
+                              navigator.clipboard.writeText(d.temp_password!);
+                              toast.success('Temp password copied');
+                            }}
+                            className="p-1 text-slate-500 hover:text-slate-900"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          title="Change password"
+                          onClick={async () => {
+                            const nextPw = window.prompt(`New password for ${d.full_name} (min 6 chars):`);
+                            if (!nextPw) return;
+                            const res = await changeDriverPasswordAction(d.driver_id, nextPw);
+                            if (res.error) toast.error(res.error);
+                            else toast.success('Driver password updated');
+                          }}
+                          className="p-1 text-sky-600 hover:text-sky-800"
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-600">
                       {d.last_latitude != null && d.last_longitude != null ? (

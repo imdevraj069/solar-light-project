@@ -84,6 +84,7 @@ export async function createDriverAction(formData: {
     driver_id: userId,
     vehicle_number: parsed.data.vehicle_number?.trim() || null,
     is_active: true,
+    temp_password: parsed.data.password,
   });
 
   if (trackError) {
@@ -106,6 +107,38 @@ export async function createDriverAction(formData: {
   return { success: true };
 }
 
+
+export async function changeDriverPasswordAction(
+  driverId: string,
+  newPassword: string
+) {
+  const session = await requireAdmin();
+  if (!newPassword || newPassword.length < 6) {
+    return { error: 'Password must be at least 6 characters' };
+  }
+  const adminClient = createAdminClient();
+  const { error } = await adminClient.auth.admin.updateUserById(driverId, {
+    password: newPassword,
+  });
+  if (error) return { error: error.message };
+
+  const supabase = await createClient();
+  await supabase
+    .from('driver_tracking')
+    .update({ temp_password: newPassword })
+    .eq('driver_id', driverId);
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'CHANGE_DRIVER_PASSWORD',
+    entity_type: 'profile',
+    entity_id: driverId,
+    metadata: {},
+  });
+
+  revalidatePath('/admin/drivers');
+  return { success: true };
+}
 
 export async function toggleDriverTrackingAction(
   driverId: string,

@@ -19,6 +19,7 @@ interface PackageRow {
 interface ConsignmentRow {
   id: string;
   consignment_number: string;
+  driver_id?: string | null;
   vehicle_number: string | null;
   eway_bill_no: string | null;
   eway_bill_drive_id: string | null;
@@ -54,8 +55,6 @@ export function ConsignmentsClient({
   const [inspectTarget, setInspectTarget] = useState<ConsignmentRow | null>(null);
   const [driverId, setDriverId] = useState(drivers[0]?.id ?? '');
   const [vehicleNo, setVehicleNo] = useState('');
-  const [originName, setOriginName] = useState('Trader Warehouse');
-  const [destName, setDestName] = useState('Prayagraj Project Site');
 
   async function handleCreatePackage(e: React.FormEvent) {
     e.preventDefault();
@@ -79,8 +78,6 @@ export function ConsignmentsClient({
       consignmentId: inspectTarget.id,
       driverId,
       vehicleNumber: vehicleNo || inspectTarget.vehicle_number || 'UP70-TRUCK',
-      originName,
-      destinationName: destName,
       idempotencyKey: `admin-dispatch-${inspectTarget.id}`,
     });
     setBusy(false);
@@ -179,6 +176,7 @@ export function ConsignmentsClient({
                       {['submitted', 'resubmission_requested'].includes(c.status) && (
                         <button
                           onClick={() => {
+                            setDriverId(c.driver_id || drivers[0]?.id || '');
                             setVehicleNo(c.vehicle_number ?? '');
                             setInspectTarget(c);
                           }}
@@ -218,16 +216,36 @@ export function ConsignmentsClient({
               Verify &amp; Approve Dispatch · {inspectTarget.consignment_number}
             </h3>
             <div className="text-xs text-slate-600 space-y-1">
-              <div>E-Way Bill: <b>{inspectTarget.eway_bill_no || 'Missing'}</b></div>
-              {inspectTarget.loading_video_drive_id && (
-                <a
-                  href={`https://drive.google.com/file/d/${inspectTarget.loading_video_drive_id}/view`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-indigo-600 underline"
-                >
-                  Inspect Loading Video <ExternalLink className="h-3 w-3" />
-                </a>
+              <div className="flex items-center gap-2">
+                <span>E-Way Bill: <b>{inspectTarget.eway_bill_no || 'Missing'}</b></span>
+                {inspectTarget.eway_bill_drive_id && !inspectTarget.eway_bill_drive_id.startsWith('media-') && (
+                  <a
+                    href={`https://drive.google.com/file/d/${inspectTarget.eway_bill_drive_id}/view`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-indigo-600 underline"
+                  >
+                    View E-Way Doc <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+              {inspectTarget.loading_video_drive_id ? (
+                inspectTarget.loading_video_drive_id.startsWith('media-') ? (
+                  <p className="text-rose-600 font-medium">
+                    Loading video was cached locally only (Drive upload did not complete).
+                  </p>
+                ) : (
+                  <a
+                    href={`https://drive.google.com/file/d/${inspectTarget.loading_video_drive_id}/view`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-indigo-600 underline"
+                  >
+                    Inspect Loading Video <ExternalLink className="h-3 w-3" />
+                  </a>
+                )
+              ) : (
+                <p className="text-amber-700">Loading video: Not uploaded yet</p>
               )}
             </div>
             <div className="rounded-lg border border-slate-200 p-3 max-h-40 overflow-y-auto text-xs space-y-1">
@@ -240,7 +258,9 @@ export function ConsignmentsClient({
             </div>
             <div className="grid grid-cols-2 gap-3 text-xs">
               <label className="space-y-1">
-                <span>Assign Driver</span>
+                <span>
+                  Assign Driver {inspectTarget.driver_id ? '(Auto-Allocated)' : ''}
+                </span>
                 <select value={driverId} onChange={(e) => setDriverId(e.target.value)} className="w-full border rounded px-2 py-1.5">
                   {drivers.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
                 </select>
@@ -249,15 +269,10 @@ export function ConsignmentsClient({
                 <span>Vehicle Number</span>
                 <input value={vehicleNo} onChange={(e) => setVehicleNo(e.target.value)} className="w-full border rounded px-2 py-1.5" />
               </label>
-              <label className="space-y-1">
-                <span>Origin</span>
-                <input value={originName} onChange={(e) => setOriginName(e.target.value)} className="w-full border rounded px-2 py-1.5" />
-              </label>
-              <label className="space-y-1">
-                <span>Destination</span>
-                <input value={destName} onChange={(e) => setDestName(e.target.value)} className="w-full border rounded px-2 py-1.5" />
-              </label>
             </div>
+            <p className="text-[11px] text-slate-500">
+              Origin, Destination, and intermediate Checkpoints are inherited from the selected Driver&apos;s route on the <b>Drivers</b> tab.
+            </p>
             <div className="flex justify-end gap-2">
               <button onClick={() => setInspectTarget(null)} className="px-4 py-2 rounded-lg border text-xs">Cancel</button>
               <button disabled={busy} onClick={() => void handleApproveDispatch()} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-medium">
