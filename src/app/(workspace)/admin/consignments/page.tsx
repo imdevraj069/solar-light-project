@@ -16,7 +16,7 @@ export default async function ConsignmentsPage() {
       .order('created_at', { ascending: false }),
     supabase
       .from('consignments')
-      .select('*, consignment_items(*), trips(id, status, vehicle_number, driver_id), discrepancies(*)')
+      .select('*, consignment_items(*), trips(*, trip_item_allocations(*, consignment_items(item_name, unit))), loading_tasks(*), eway_bill_documents(*), discrepancies(*)')
       .order('created_at', { ascending: false }),
     supabase.from('projects').select('id, name, code').order('name'),
     supabase.from('organizations').select('id, name, type').eq('status', 'active').order('name'),

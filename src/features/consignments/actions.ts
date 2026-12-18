@@ -98,8 +98,9 @@ export async function updateConsignmentStatusAction(
 
 export async function approveConsignmentDispatchAction(formData: {
   consignmentId: string;
-  driverId: string;
-  vehicleNumber: string;
+  driverId?: string;
+  vehicleNumber?: string;
+  driverOverrides?: Record<string, string>;
   originName?: string;
   originLat?: number;
   originLng?: number;
@@ -113,8 +114,8 @@ export async function approveConsignmentDispatchAction(formData: {
 
   const { data: tripId, error } = await supabase.rpc('approve_consignment_dispatch', {
     p_consignment_id: formData.consignmentId,
-    p_driver_id: formData.driverId,
-    p_vehicle_number: formData.vehicleNumber,
+    p_driver_id: formData.driverId ?? null,
+    p_vehicle_number: formData.vehicleNumber ?? null,
     p_origin_name: formData.originName ?? 'Dispatch Warehouse',
     p_origin_lat: formData.originLat ?? null,
     p_origin_lng: formData.originLng ?? null,
@@ -122,6 +123,7 @@ export async function approveConsignmentDispatchAction(formData: {
     p_dest_lat: formData.destinationLat ?? null,
     p_dest_lng: formData.destinationLng ?? null,
     p_idempotency_key: formData.idempotencyKey ?? null,
+    p_driver_overrides: formData.driverOverrides ?? {},
   });
 
   if (error) return { error: error.message };
