@@ -1,5 +1,5 @@
 {
-  "latestVersion": "1.0.0",
+  "latestVersion": "2.0.0",
   "downloadUrl": "https://ssprojectmanagementhub.vercel.app/solar-field-survey.apk",
-  "releaseNotes": "Solar Street Management field app with Survey, 50s Driver tracking, and Offline Installer evidence."
+  "releaseNotes": "Major update (v2.0.0): Added Trader Consignment Step Execution, Driver multi-vehicle trip items, and Dynamic Non-Blocking Installer stages."
 }
