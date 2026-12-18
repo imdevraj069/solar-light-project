@@ -164,22 +164,33 @@ export async function toggleAgentStatusAction(
 
 export async function assignAgentProjectAction(
   agentId: string,
-  projectId: string
+  projectId: string,
+  geofence?: {
+    assigned_latitude?: number | null;
+    assigned_longitude?: number | null;
+    geofence_radius_km?: number | null;
+  }
 ) {
   const session = await requireAdmin();
   const supabase = await createClient();
 
   // One agent can be assigned to only one project at a time
-  await supabase
+  const { error: deactError } = await supabase
     .from('project_agents')
     .update({ status: 'inactive' })
-    .eq('agent_id', agentId);
+    .eq('agent_id', agentId)
+    .eq('status', 'active');
+
+  if (deactError) return { error: deactError.message };
 
   const { error } = await supabase.from('project_agents').upsert(
     {
       agent_id: agentId,
       project_id: projectId,
       status: 'active',
+      assigned_latitude: geofence?.assigned_latitude ?? null,
+      assigned_longitude: geofence?.assigned_longitude ?? null,
+      geofence_radius_km: geofence?.geofence_radius_km ?? null,
     },
     { onConflict: 'project_id,agent_id' }
   );
@@ -191,7 +202,31 @@ export async function assignAgentProjectAction(
     action: 'ASSIGN_AGENT_PROJECT',
     entity_type: 'project_agents',
     entity_id: agentId,
-    metadata: { project_id: projectId },
+    metadata: { project_id: projectId, ...geofence },
+  });
+
+  revalidatePath('/admin/agents');
+  return { success: true };
+}
+
+export async function unassignAgentProjectAction(agentId: string) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from('project_agents')
+    .update({ status: 'inactive' })
+    .eq('agent_id', agentId)
+    .eq('status', 'active');
+
+  if (error) return { error: error.message };
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'UNASSIGN_AGENT_PROJECT',
+    entity_type: 'project_agents',
+    entity_id: agentId,
+    metadata: {},
   });
 
   revalidatePath('/admin/agents');

@@ -1,13 +1,15 @@
 'use client';
 
-import { useState } from 'react';
-import { UserPlus, Loader2, ShieldCheck, ShieldOff, Pencil, KeyRound, Trash2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { UserPlus, Loader2, ShieldCheck, ShieldOff, Pencil, KeyRound, Trash2, X, MapPin } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Profile, Project, ProjectAgent } from '@/types/database';
 import {
   createAgentAction,
   toggleAgentStatusAction,
   assignAgentProjectAction,
+  unassignAgentProjectAction,
   updateAgentAction,
   changeAgentPasswordAction,
   deleteUserAction,
@@ -26,6 +28,12 @@ export function AgentsClient({
   assignments,
   isSuperAdmin,
 }: AgentsClientProps) {
+  const router = useRouter();
+  const [assignmentList, setAssignmentList] = useState<ProjectAgent[]>(assignments);
+  useEffect(() => {
+    setAssignmentList(assignments);
+  }, [assignments]);
+
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -41,6 +49,13 @@ export function AgentsClient({
   const [passwordAgent, setPasswordAgent] = useState<Profile | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [savingPassword, setSavingPassword] = useState(false);
+
+  const [assignModalAgent, setAssignModalAgent] = useState<Profile | null>(null);
+  const [modalProjId, setModalProjId] = useState(projects[0]?.id ?? '');
+  const [modalLat, setModalLat] = useState('');
+  const [modalLng, setModalLng] = useState('');
+  const [modalRadius, setModalRadius] = useState('');
+  const [savingAssign, setSavingAssign] = useState(false);
 
   async function handleChangePassword(e: React.FormEvent) {
     e.preventDefault();
@@ -112,14 +127,48 @@ export function AgentsClient({
     }
   }
 
-  async function handleAssignProject(agentId: string, newProjectId: string) {
-    if (!newProjectId) return;
-    const res = await assignAgentProjectAction(agentId, newProjectId);
+  async function handleAssignProjectSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!assignModalAgent || !modalProjId) return;
+    setSavingAssign(true);
+    const geofence = {
+      assigned_latitude: modalLat.trim() ? Number(modalLat) : null,
+      assigned_longitude: modalLng.trim() ? Number(modalLng) : null,
+      geofence_radius_km: modalRadius.trim() ? Number(modalRadius) : null,
+    };
+    const res = await assignAgentProjectAction(assignModalAgent.id, modalProjId, geofence);
+    setSavingAssign(false);
     if (res.error) {
       toast.error(res.error);
-    } else {
-      toast.success('Project assigned');
+      return;
     }
+    setAssignmentList((prev) => [
+      ...prev.filter((a) => a.agent_id !== assignModalAgent.id),
+      {
+        id: `${assignModalAgent.id}-${modalProjId}`,
+        agent_id: assignModalAgent.id,
+        project_id: modalProjId,
+        status: 'active',
+        assigned_at: new Date().toISOString(),
+        ...geofence,
+      } as ProjectAgent,
+    ]);
+    setAssignModalAgent(null);
+    toast.success('Agent project updated');
+    router.refresh();
+  }
+
+  async function handleUnassignProject(agentId: string) {
+    const res = await unassignAgentProjectAction(agentId);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    setAssignmentList((prev) =>
+      prev.map((a) => (a.agent_id === agentId ? { ...a, status: 'inactive' } : a))
+    );
+    toast.success('Agent unassigned from project');
+    router.refresh();
   }
 
   return (
@@ -225,9 +274,13 @@ export function AgentsClient({
                 </tr>
               ) : (
                 agents.map((agent) => {
-                  const agentAssignments = assignments.filter(
+                  const agentAssignments = assignmentList.filter(
                     (a) => a.agent_id === agent.id && a.status === 'active'
                   );
+                  const activeAssign = agentAssignments[0];
+                  const activeProj = activeAssign
+                    ? projects.find((p) => p.id === activeAssign.project_id)
+                    : null;
                   return (
                     <tr key={agent.id} className="hover:bg-slate-800/30">
                       <td className="px-4 py-3">
@@ -239,36 +292,45 @@ export function AgentsClient({
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          {agentAssignments.map((a) => {
-                            const proj = projects.find(
-                              (p) => p.id === a.project_id
-                            );
-                            return (
-                              <span
-                                key={a.id}
-                                className="inline-flex items-center rounded-md bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-300 border border-amber-500/20"
+                          {activeAssign ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-300 border border-amber-500/20">
+                              {activeProj?.name ?? 'Unknown'}
+                              {(activeAssign as ProjectAgent & { geofence_radius_km?: number | null }).geofence_radius_km ? (
+                                <span className="text-[10px] text-amber-200/80">
+                                  ({(activeAssign as ProjectAgent & { geofence_radius_km?: number | null }).geofence_radius_km} km)
+                                </span>
+                              ) : null}
+                              <button
+                                type="button"
+                                title="Unassign agent from project"
+                                onClick={() => handleUnassignProject(agent.id)}
+                                className="ml-0.5 rounded hover:bg-amber-500/20 p-0.5 text-amber-200"
                               >
-                                {proj?.name ?? 'Unknown'}
-                              </span>
-                            );
-                          })}
-                          <select
-                            defaultValue=""
-                            onChange={(e) => {
-                              handleAssignProject(agent.id, e.target.value);
-                              e.target.value = '';
+                                <X className="h-3 w-3" />
+                              </button>
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-500">Unassigned</span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const ext = activeAssign as (ProjectAgent & {
+                                assigned_latitude?: number | null;
+                                assigned_longitude?: number | null;
+                                geofence_radius_km?: number | null;
+                              }) | undefined;
+                              setAssignModalAgent(agent);
+                              setModalProjId(activeAssign?.project_id ?? projects[0]?.id ?? '');
+                              setModalLat(ext?.assigned_latitude != null ? String(ext.assigned_latitude) : '');
+                              setModalLng(ext?.assigned_longitude != null ? String(ext.assigned_longitude) : '');
+                              setModalRadius(ext?.geofence_radius_km != null ? String(ext.geofence_radius_km) : '');
                             }}
-                            className="rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-xs text-slate-300"
+                            className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800"
                           >
-                            <option value="" disabled>
-                              + Assign
-                            </option>
-                            {projects.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name}
-                              </option>
-                            ))}
-                          </select>
+                            <MapPin className="h-3 w-3 text-amber-400" />
+                            {activeAssign ? 'Change' : 'Assign Project'}
+                          </button>
                         </div>
                       </td>
                       <td className="px-4 py-3">
@@ -443,6 +505,104 @@ export function AgentsClient({
                   className="rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold px-4 py-2 text-xs"
                 >
                   {savingPassword ? 'Updating...' : 'Update Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Assign / Configure Agent Project & Geofence Modal */}
+      {assignModalAgent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-white">
+                Assign Project: {assignModalAgent.full_name}
+              </h3>
+              <button
+                onClick={() => setAssignModalAgent(null)}
+                className="text-slate-400 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-400">
+              An agent can hold 1 active project at a time and can only upload survey images while assigned.
+            </p>
+            <form onSubmit={handleAssignProjectSubmit} className="space-y-3">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">
+                  Active Project
+                </label>
+                <select
+                  required
+                  value={modalProjId}
+                  onChange={(e) => setModalProjId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                >
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    Target Lat (opt)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    placeholder="25.4358"
+                    value={modalLat}
+                    onChange={(e) => setModalLat(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    Target Lng (opt)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    placeholder="81.8463"
+                    value={modalLng}
+                    onChange={(e) => setModalLng(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">
+                    Radius km (opt)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0"
+                    placeholder="5"
+                    value={modalRadius}
+                    onChange={(e) => setModalRadius(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAssignModalAgent(null)}
+                  className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingAssign}
+                  className="rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold px-4 py-2 text-xs"
+                >
+                  {savingAssign ? 'Saving...' : 'Save Assignment'}
                 </button>
               </div>
             </form>

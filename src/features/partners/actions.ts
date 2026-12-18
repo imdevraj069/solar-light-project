@@ -161,16 +161,25 @@ export async function addOrgMemberAction(formData: {
 export async function assignOrgToProjectAction(formData: {
   project_id: string;
   organization_id: string;
-  role: 'trader' | 'vendor';
+  role?: 'trader' | 'vendor';
 }) {
   const session = await requireAdmin();
   const supabase = await createClient();
+
+  const { data: orgRow, error: orgErr } = await supabase
+    .from('organizations')
+    .select('type')
+    .eq('id', formData.organization_id)
+    .single();
+  if (orgErr || !orgRow) return { error: 'Organization not found' };
+
+  const verifiedRole = orgRow.type as 'trader' | 'vendor';
 
   const { error } = await supabase.from('project_participants').upsert(
     {
       project_id: formData.project_id,
       organization_id: formData.organization_id,
-      role: formData.role,
+      role: verifiedRole,
     },
     { onConflict: 'project_id,organization_id' }
   );
@@ -182,7 +191,170 @@ export async function assignOrgToProjectAction(formData: {
     action: 'ASSIGN_ORG_PROJECT',
     entity_type: 'project_participants',
     entity_id: formData.organization_id,
-    metadata: { project_id: formData.project_id, role: formData.role },
+    metadata: { project_id: formData.project_id, role: verifiedRole },
+  });
+
+  revalidatePath('/admin/partners');
+  return { success: true };
+}
+
+export async function removeOrgFromProjectAction(
+  organizationId: string,
+  projectId: string
+) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  const { data: activePkgs } = await supabase
+    .from('supply_packages')
+    .select('id')
+    .eq('project_id', projectId)
+    .eq('status', 'active')
+    .or(`trader_org_id.eq.${organizationId},vendor_org_id.eq.${organizationId}`);
+
+  if (activePkgs && activePkgs.length > 0) {
+    const pkgIds = activePkgs.map((p) => p.id);
+    const { data: activeCons } = await supabase
+      .from('consignments')
+      .select('id')
+      .in('supply_package_id', pkgIds)
+      .limit(1);
+    if (activeCons && activeCons.length > 0) {
+      return {
+        error:
+          'Cannot remove organization: this project already has consignments under an active supply package.',
+      };
+    }
+  }
+
+  const { error } = await supabase
+    .from('project_participants')
+    .delete()
+    .eq('organization_id', organizationId)
+    .eq('project_id', projectId);
+
+  if (error) return { error: error.message };
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'REMOVE_ORG_PROJECT',
+    entity_type: 'project_participants',
+    entity_id: organizationId,
+    metadata: { project_id: projectId },
+  });
+
+  revalidatePath('/admin/partners');
+  return { success: true };
+}
+
+export async function syncOrgProjectsAction(
+  organizationId: string,
+  projectIds: string[]
+) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  const { data: orgRow, error: orgErr } = await supabase
+    .from('organizations')
+    .select('type')
+    .eq('id', organizationId)
+    .single();
+  if (orgErr || !orgRow) return { error: 'Organization not found' };
+
+  const verifiedRole = orgRow.type as 'trader' | 'vendor';
+
+  const { data: currentRows, error: curErr } = await supabase
+    .from('project_participants')
+    .select('project_id')
+    .eq('organization_id', organizationId);
+  if (curErr) return { error: curErr.message };
+
+  const currentIds = new Set((currentRows ?? []).map((r) => r.project_id as string));
+  const targetIds = new Set(projectIds);
+
+  const toAdd = projectIds.filter((id) => !currentIds.has(id));
+  const toRemove = Array.from(currentIds).filter((id) => !targetIds.has(id));
+
+  for (const pid of toRemove) {
+    const res = await removeOrgFromProjectAction(organizationId, pid);
+    if (res.error) return res;
+  }
+
+  if (toAdd.length > 0) {
+    const { error: addErr } = await supabase.from('project_participants').upsert(
+      toAdd.map((pid) => ({
+        project_id: pid,
+        organization_id: organizationId,
+        role: verifiedRole,
+      })),
+      { onConflict: 'project_id,organization_id' }
+    );
+    if (addErr) return { error: addErr.message };
+  }
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'SYNC_ORG_PROJECTS',
+    entity_type: 'project_participants',
+    entity_id: organizationId,
+    metadata: { project_ids: projectIds, role: verifiedRole },
+  });
+
+  revalidatePath('/admin/partners');
+  return { success: true };
+}
+
+export async function linkSupplyPackageAction(formData: {
+  project_id: string;
+  trader_org_id: string;
+  vendor_org_id: string;
+}) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  if (formData.trader_org_id === formData.vendor_org_id) {
+    return { error: 'Trader and Vendor must be different organizations' };
+  }
+
+  // Ensure both organizations are assigned as project participants
+  await supabase.from('project_participants').upsert(
+    [
+      { project_id: formData.project_id, organization_id: formData.trader_org_id, role: 'trader' },
+      { project_id: formData.project_id, organization_id: formData.vendor_org_id, role: 'vendor' },
+    ],
+    { onConflict: 'project_id,organization_id' }
+  );
+
+  const { data: existing } = await supabase
+    .from('supply_packages')
+    .select('id')
+    .eq('project_id', formData.project_id)
+    .eq('trader_org_id', formData.trader_org_id)
+    .eq('vendor_org_id', formData.vendor_org_id)
+    .maybeSingle();
+
+  if (existing) {
+    const { error } = await supabase
+      .from('supply_packages')
+      .update({ status: 'active' })
+      .eq('id', existing.id);
+    if (error) return { error: error.message };
+  } else {
+    const { error } = await supabase.from('supply_packages').insert({
+      project_id: formData.project_id,
+      trader_org_id: formData.trader_org_id,
+      vendor_org_id: formData.vendor_org_id,
+      status: 'active',
+    });
+    if (error) return { error: error.message };
+  }
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'LINK_SUPPLY_PACKAGE',
+    entity_type: 'supply_packages',
+    entity_id: formData.project_id,
+    metadata: formData,
   });
 
   revalidatePath('/admin/partners');
