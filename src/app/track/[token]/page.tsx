@@ -1,9 +1,11 @@
 import { notFound } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import {
   PublicTrackMap,
   type CheckpointItem,
 } from '@/features/drivers/public-track-map';
+
+export const dynamic = 'force-dynamic';
 
 export default async function PublicTrackPage({
   params,
@@ -11,9 +13,9 @@ export default async function PublicTrackPage({
   params: Promise<{ token: string }>;
 }) {
   const { token } = await params;
-  const supabase = await createClient();
+  const admin = createAdminClient();
 
-  const { data } = await supabase
+  const { data } = await admin
     .from('driver_tracking')
     .select('driver_id, vehicle_number, is_active')
     .eq('tracking_token', token)
@@ -24,16 +26,16 @@ export default async function PublicTrackPage({
   }
 
   const [{ data: checkpoints }, { data: activeTrip }] = await Promise.all([
-    supabase
+    admin
       .from('driver_checkpoints')
       .select('id, name, latitude, longitude, is_origin, is_destination, is_crossed, crossed_at')
       .eq('driver_id', data.driver_id)
       .order('sequence_order', { ascending: true }),
-    supabase
+    admin
       .from('trips')
       .select('id, vehicle_number')
       .eq('driver_id', data.driver_id)
-      .in('status', ['active', 'assigned'])
+      .in('status', ['active', 'assigned', 'completed'])
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle(),

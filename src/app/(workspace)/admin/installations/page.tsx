@@ -11,16 +11,30 @@ export default async function InstallationsPage() {
         .order('created_at', { ascending: false }),
       supabase.from('qc_inspections').select('*').order('created_at', { ascending: false }),
       supabase.from('surveys').select('id, pole_id, village_name').eq('review_status', 'approved').order('pole_id'),
-      supabase.from('user_roles').select('user_id, profiles(full_name, email)').eq('role', 'installer').eq('status', 'active'),
+      supabase.from('user_roles').select('user_id').eq('role', 'installer').eq('status', 'active'),
     ]);
+
+  const installerIds = Array.from(
+    new Set((installerRoles ?? []).map((i) => i.user_id).filter(Boolean))
+  );
+  const profileMap = new Map<string, { full_name: string | null; email: string | null }>();
+  if (installerIds.length > 0) {
+    const { data: profiles } = await supabase
+      .from('profiles')
+      .select('id, full_name, email')
+      .in('id', installerIds);
+    for (const p of profiles ?? []) {
+      profileMap.set(p.id, { full_name: p.full_name, email: p.email });
+    }
+  }
 
   const surveyOpts = (approvedSurveys ?? []).map((s) => ({
     id: s.id,
     label: `${s.pole_id} (${s.village_name ?? 'Site'})`,
   }));
-  const installerOpts = (installerRoles ?? []).map((i) => {
-    const prof = i.profiles as unknown as { full_name: string | null; email: string | null } | null;
-    return { id: i.user_id, label: prof?.full_name || prof?.email || i.user_id };
+  const installerOpts = installerIds.map((id) => {
+    const prof = profileMap.get(id);
+    return { id, label: prof?.full_name || prof?.email || id };
   });
 
   return (

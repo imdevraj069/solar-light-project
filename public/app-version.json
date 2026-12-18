@@ -1,5 +1,5 @@
 {
-  "latestVersion": "4.0.0",
+  "latestVersion": "4.1.0",
   "downloadUrl": "https://ssprojectmanagementhub.vercel.app/solar-field-survey.apk",
-  "releaseNotes": "Major update (v4.0.0): Fixes Driver GPS foreground service crash on Android, supports multi-shipment return trip queues, and adds unified shipment loading tasks."
+  "releaseNotes": "Recommended update (v4.1.0): Bundles inline video playback preview before uploading loading videos, fixes offline dynamic form/checklist sync for installers, and adds diagnostic logging for driver GPS tracking."
 }

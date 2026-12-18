@@ -85,7 +85,19 @@ export function PublicTrackMap({
     let ws: WebSocket | null = null;
     let pollTimer: number | null = null;
 
+    const fetchCheckpoints = () => {
+      fetch(`/api/track/${encodeURIComponent(token)}`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (Array.isArray(d?.checkpoints)) {
+            setCheckpoints(d.checkpoints as CheckpointItem[]);
+          }
+        })
+        .catch(() => {});
+    };
+
     const fetchLatest = () => {
+      fetchCheckpoints();
       if (!tripId) return;
       fetch(
         `/api/tracking/ws?subjectType=trip&subjectId=${encodeURIComponent(tripId)}&mode=subscribe`
@@ -161,12 +173,7 @@ export function PublicTrackMap({
           filter: `driver_id=eq.${driverId}`,
         },
         async () => {
-          const { data } = await supabase
-            .from('driver_checkpoints')
-            .select('id, name, latitude, longitude, is_origin, is_destination, is_crossed, crossed_at')
-            .eq('driver_id', driverId)
-            .order('sequence_order', { ascending: true });
-          if (data) setCheckpoints(data as CheckpointItem[]);
+          fetchCheckpoints();
         }
       )
       .subscribe();
