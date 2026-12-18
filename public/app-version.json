@@ -1,5 +1,5 @@
 {
-  "latestVersion": "2.0.0",
+  "latestVersion": "3.0.0",
   "downloadUrl": "https://ssprojectmanagementhub.vercel.app/solar-field-survey.apk",
-  "releaseNotes": "Major update (v2.0.0): Added Trader Consignment Step Execution, Driver multi-vehicle trip items, and Dynamic Non-Blocking Installer stages."
+  "releaseNotes": "Major update (v3.0.0): Full 1:1 Flutter & Web form parity (E-Way Bill doc upload, Driver DL & photo, Vehicle types) and immediate mandatory update check."
 }
