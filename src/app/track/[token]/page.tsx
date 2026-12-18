@@ -23,18 +23,29 @@ export default async function PublicTrackPage({
     notFound();
   }
 
-  const { data: checkpoints } = await supabase
-    .from('driver_checkpoints')
-    .select('id, name, latitude, longitude, is_destination, is_crossed, crossed_at')
-    .eq('driver_id', data.driver_id)
-    .order('sequence_order', { ascending: true });
+  const [{ data: checkpoints }, { data: activeTrip }] = await Promise.all([
+    supabase
+      .from('driver_checkpoints')
+      .select('id, name, latitude, longitude, is_origin, is_destination, is_crossed, crossed_at')
+      .eq('driver_id', data.driver_id)
+      .order('sequence_order', { ascending: true }),
+    supabase
+      .from('trips')
+      .select('id, vehicle_number')
+      .eq('driver_id', data.driver_id)
+      .in('status', ['active', 'assigned'])
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
 
   return (
     <PublicTrackMap
       token={token}
       driverId={data.driver_id}
-      vehicleNumber={data.vehicle_number}
+      vehicleNumber={activeTrip?.vehicle_number ?? data.vehicle_number}
       initialCheckpoints={(checkpoints as CheckpointItem[]) ?? []}
+      tripId={activeTrip?.id}
     />
   );
 }

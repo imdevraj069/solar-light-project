@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { Truck, Radio, ExternalLink, CheckCircle2, Clock } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Truck, Radio, ExternalLink, CheckCircle2, Clock, Trash2, MapPin } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 
 export interface CheckpointItem {
@@ -9,9 +9,17 @@ export interface CheckpointItem {
   name: string;
   latitude: number;
   longitude: number;
+  is_origin?: boolean;
   is_destination: boolean;
   is_crossed: boolean;
   crossed_at: string | null;
+}
+
+interface TrackPoint {
+  lat: number;
+  lng: number;
+  timestamp: string;
+  source: string;
 }
 
 interface PublicTrackMapProps {
@@ -29,19 +37,73 @@ export function PublicTrackMap({
   initialCheckpoints,
   tripId,
 }: PublicTrackMapProps) {
-  const [livePos, setLivePos] = useState<{
-    lat: number;
-    lng: number;
-    timestamp: string;
-  } | null>(null);
+  const storageKey = `track_history_${token}`;
+  const [history, setHistory] = useState<TrackPoint[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      return raw ? (JSON.parse(raw) as TrackPoint[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [livePos, setLivePos] = useState<TrackPoint | null>(() =>
+    history.length > 0 ? history[history.length - 1] : null
+  );
   const [checkpoints, setCheckpoints] =
     useState<CheckpointItem[]>(initialCheckpoints);
   const mapRef = useRef<HTMLDivElement | null>(null);
   const leafletMapRef = useRef<import('leaflet').Map | null>(null);
 
+  const pushPoint = useCallback(
+    (lat: number, lng: number, timestamp: string, source: string) => {
+      const pt: TrackPoint = { lat, lng, timestamp, source };
+      setLivePos(pt);
+      setHistory((prev) => {
+        const last = prev[prev.length - 1];
+        if (
+          last &&
+          last.lat === pt.lat &&
+          last.lng === pt.lng &&
+          last.timestamp === pt.timestamp
+        ) {
+          return prev;
+        }
+        const next = [...prev, pt].slice(-200);
+        try {
+          window.localStorage.setItem(storageKey, JSON.stringify(next));
+        } catch {
+          // ignore storage quota
+        }
+        return next;
+      });
+    },
+    [storageKey]
+  );
+
   useEffect(() => {
-    // Authenticated Trip WebSocket subscriber (Redis Pub/Sub) when tripId is provided
     let ws: WebSocket | null = null;
+    let pollTimer: number | null = null;
+
+    const fetchLatest = () => {
+      if (!tripId) return;
+      fetch(
+        `/api/tracking/ws?subjectType=trip&subjectId=${encodeURIComponent(tripId)}&mode=subscribe`
+      )
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.latestPosition?.latitude) {
+            pushPoint(
+              d.latestPosition.latitude,
+              d.latestPosition.longitude,
+              d.latestPosition.recordedAt ?? new Date().toISOString(),
+              'Redis/HTTP'
+            );
+          }
+        })
+        .catch(() => {});
+    };
+
     if (tripId && typeof window !== 'undefined') {
       const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${wsProto}//${window.location.host}/api/tracking/ws?subjectType=trip&subjectId=${encodeURIComponent(tripId)}&mode=subscribe`;
@@ -53,33 +115,22 @@ export function PublicTrackMap({
               point?: { latitude: number; longitude: number; recordedAt?: string };
             };
             if (msg.point && typeof msg.point.latitude === 'number') {
-              setLivePos({
-                lat: msg.point.latitude,
-                lng: msg.point.longitude,
-                timestamp: msg.point.recordedAt ?? new Date().toISOString(),
-              });
+              pushPoint(
+                msg.point.latitude,
+                msg.point.longitude,
+                msg.point.recordedAt ?? new Date().toISOString(),
+                'WebSocket'
+              );
             }
           } catch {
             // ignore malformed frame
           }
         };
       } catch {
-        // Fallback to HTTP recovery / Realtime
+        // Fallback to polling
       }
-
-      // Initial latest-position recovery
-      fetch(`/api/tracking/ws?subjectType=trip&subjectId=${encodeURIComponent(tripId)}&mode=subscribe`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (d?.latestPosition?.latitude) {
-            setLivePos({
-              lat: d.latestPosition.latitude,
-              lng: d.latestPosition.longitude,
-              timestamp: d.latestPosition.recordedAt ?? new Date().toISOString(),
-            });
-          }
-        })
-        .catch(() => {});
+      fetchLatest();
+      pollTimer = window.setInterval(fetchLatest, 15000);
     }
 
     const supabase = createClient();
@@ -93,11 +144,12 @@ export function PublicTrackMap({
           timestamp?: string;
         };
         if (typeof p.lat === 'number' && typeof p.lng === 'number') {
-          setLivePos({
-            lat: p.lat,
-            lng: p.lng,
-            timestamp: p.timestamp ?? new Date().toISOString(),
-          });
+          pushPoint(
+            p.lat,
+            p.lng,
+            p.timestamp ?? new Date().toISOString(),
+            'Realtime'
+          );
         }
       })
       .on(
@@ -111,7 +163,7 @@ export function PublicTrackMap({
         async () => {
           const { data } = await supabase
             .from('driver_checkpoints')
-            .select('*')
+            .select('id, name, latitude, longitude, is_origin, is_destination, is_crossed, crossed_at')
             .eq('driver_id', driverId)
             .order('sequence_order', { ascending: true });
           if (data) setCheckpoints(data as CheckpointItem[]);
@@ -121,9 +173,10 @@ export function PublicTrackMap({
 
     return () => {
       if (ws) ws.close();
+      if (pollTimer) window.clearInterval(pollTimer);
       supabase.removeChannel(channel);
     };
-  }, [token, driverId, tripId]);
+  }, [token, driverId, tripId, pushPoint]);
 
   useEffect(() => {
     let cancelled = false;
@@ -153,31 +206,57 @@ export function PublicTrackMap({
         attribution: '&copy; OpenStreetMap',
       }).addTo(map);
 
-      checkpoints.forEach((cp) => {
+      const boundsPoints: [number, number][] = [];
+
+      checkpoints.forEach((cp, idx) => {
+        const isOrigin = cp.is_origin ?? idx === 0;
+        const isDest = cp.is_destination;
+        const fillColor = isOrigin
+          ? '#ef4444' // Red: Initial / Origin
+          : isDest
+          ? '#10b981' // Green: Final / Destination
+          : '#64748b'; // Grey: Intermediate Checkpoints
+
+        boundsPoints.push([cp.latitude, cp.longitude]);
         L.circleMarker([cp.latitude, cp.longitude], {
-          radius: cp.is_destination ? 10 : 7,
-          fillColor: cp.is_crossed ? '#10b981' : '#64748b',
+          radius: isOrigin || isDest ? 10 : 7,
+          fillColor,
           color: '#ffffff',
           weight: 2,
-          fillOpacity: 0.9,
+          fillOpacity: 0.95,
         })
           .addTo(map)
           .bindPopup(
-            `${cp.name} (${cp.is_crossed ? 'Crossed' : 'Pending'})`
+            `${cp.name} (${isOrigin ? 'Origin' : isDest ? 'Destination' : cp.is_crossed ? 'Crossed' : 'Checkpoint'})`
           );
       });
 
+      if (history.length > 1) {
+        const path = history.map((h) => [h.lat, h.lng] as [number, number]);
+        L.polyline(path, { color: '#eab308', weight: 3, opacity: 0.85 }).addTo(map);
+      }
+
       if (livePos) {
-        L.circleMarker([livePos.lat, livePos.lng], {
-          radius: 11,
-          fillColor: '#d97706',
-          color: '#ffffff',
-          weight: 3,
-          fillOpacity: 1,
-        })
+        boundsPoints.push([livePos.lat, livePos.lng]);
+        const blinkingIcon = L.divIcon({
+          className: '',
+          html: `<div style="position:relative;width:22px;height:22px;display:flex;align-items:center;justify-content:center;">
+            <span class="animate-ping" style="position:absolute;inset:0;border-radius:9999px;background:#facc15;opacity:0.75;"></span>
+            <span style="position:relative;width:12px;height:12px;border-radius:9999px;background:#eab308;border:2px solid #ffffff;box-shadow:0 0 6px rgba(0,0,0,0.4);"></span>
+          </div>`,
+          iconSize: [22, 22],
+          iconAnchor: [11, 11],
+        });
+        L.marker([livePos.lat, livePos.lng], { icon: blinkingIcon })
           .addTo(map)
-          .bindPopup(vehicleNumber ?? 'Live Truck')
+          .bindPopup(
+            `${vehicleNumber ?? 'Live Truck'} · ${livePos.lat.toFixed(5)}, ${livePos.lng.toFixed(5)}`
+          )
           .openPopup();
+      }
+
+      if (boundsPoints.length > 1) {
+        map.fitBounds(boundsPoints, { padding: [40, 40], maxZoom: 15 });
       }
     }
     renderMap();
@@ -188,11 +267,20 @@ export function PublicTrackMap({
         leafletMapRef.current = null;
       }
     };
-  }, [livePos, checkpoints, vehicleNumber]);
+  }, [livePos, history, checkpoints, vehicleNumber]);
+
+  const clearStoredHistory = () => {
+    try {
+      window.localStorage.removeItem(storageKey);
+    } catch {
+      // ignore
+    }
+    setHistory([]);
+  };
 
   return (
-    <div className="min-h-screen bg-slate-50 p-4 sm:p-8">
-      <div className="max-w-4xl mx-auto space-y-4">
+    <div className="min-h-screen bg-slate-50 p-4 sm:p-6">
+      <div className="max-w-7xl mx-auto space-y-4">
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
@@ -203,59 +291,118 @@ export function PublicTrackMap({
                 Live Truck Stream {vehicleNumber ? `· ${vehicleNumber}` : ''}
               </h1>
               <p className="text-xs text-slate-500 flex items-center gap-1.5">
-                <Radio className="h-3.5 w-3.5 text-emerald-600 animate-pulse" />
+                <Radio className="h-3.5 w-3.5 text-amber-500 animate-pulse" />
                 {livePos
-                  ? `Streaming live · ${new Date(livePos.timestamp).toLocaleTimeString()}`
+                  ? `Streaming live (${livePos.lat.toFixed(5)}, ${livePos.lng.toFixed(5)}) · ${new Date(livePos.timestamp).toLocaleTimeString()}`
                   : 'Listening for live GPS stream...'}
               </p>
             </div>
           </div>
 
-          {livePos && (
-            <a
-              href={`https://www.google.com/maps?q=${livePos.lat},${livePos.lng}`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold px-3 py-2 text-xs"
-            >
-              Open in Google Maps
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          )}
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
-          <div ref={mapRef} className="h-[460px] w-full rounded-lg z-0" />
-        </div>
-
-        {checkpoints.length > 0 && (
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
-            <h2 className="text-sm font-semibold text-slate-900">
-              Route Checkpoints ({checkpoints.filter((c) => c.is_crossed).length} / {checkpoints.length} Crossed)
-            </h2>
-            <div className="divide-y divide-slate-100">
-              {checkpoints.map((cp) => (
-                <div key={cp.id} className="py-2.5 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    {cp.is_crossed ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                    ) : (
-                      <Clock className="h-4 w-4 text-slate-400" />
-                    )}
-                    <span className="font-medium text-slate-900">
-                      {cp.name} {cp.is_destination ? '(Destination)' : ''}
-                    </span>
-                  </div>
-                  <span className="text-slate-500">
-                    {cp.is_crossed && cp.crossed_at
-                      ? `Crossed at ${new Date(cp.crossed_at).toLocaleTimeString()}`
-                      : 'Pending'}
-                  </span>
-                </div>
-              ))}
-            </div>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-red-500" /> Origin</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-slate-500" /> Checkpoint</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Destination</span>
+            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-yellow-400 animate-pulse" /> Live GPS</span>
+            {livePos && (
+              <a
+                href={`https://www.google.com/maps?q=${livePos.lat},${livePos.lng}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold px-3 py-2 text-xs"
+              >
+                Open in Google Maps
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
           </div>
-        )}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div className="lg:col-span-2 space-y-4">
+            <div className="rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
+              <div ref={mapRef} className="h-[460px] w-full rounded-lg z-0" />
+            </div>
+
+            {checkpoints.length > 0 && (
+              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Route Checkpoints ({checkpoints.filter((c) => c.is_crossed).length} / {checkpoints.length} Crossed)
+                </h2>
+                <div className="divide-y divide-slate-100">
+                  {checkpoints.map((cp, idx) => (
+                    <div key={cp.id} className="py-2.5 flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2">
+                        {cp.is_crossed ? (
+                          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                        ) : (
+                          <Clock className="h-4 w-4 text-slate-400" />
+                        )}
+                        <span className="font-medium text-slate-900">
+                          {cp.name}{' '}
+                          {(cp.is_origin ?? idx === 0)
+                            ? '(Origin)'
+                            : cp.is_destination
+                            ? '(Destination)'
+                            : ''}
+                        </span>
+                      </div>
+                      <span className="text-slate-500">
+                        {cp.is_crossed && cp.crossed_at
+                          ? `Crossed at ${new Date(cp.crossed_at).toLocaleTimeString()}`
+                          : 'Pending'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Browser-Stored Coordinate History Sidebar */}
+          <aside className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col max-h-[600px]">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <MapPin className="h-4 w-4 text-amber-500" />
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Stored Coordinates ({history.length})
+                </h2>
+              </div>
+              {history.length > 0 && (
+                <button
+                  type="button"
+                  onClick={clearStoredHistory}
+                  className="inline-flex items-center gap-1 text-[11px] text-rose-600 hover:underline"
+                >
+                  <Trash2 className="h-3 w-3" /> Clear
+                </button>
+              )}
+            </div>
+            <div className="mt-3 flex-1 overflow-y-auto divide-y divide-slate-100 text-xs">
+              {history.length === 0 ? (
+                <p className="text-slate-500 py-6 text-center">
+                  No coordinates received in this browser yet.
+                </p>
+              ) : (
+                [...history].reverse().map((pt, idx) => (
+                  <div key={`${pt.timestamp}-${idx}`} className="py-2 space-y-0.5">
+                    <div className="flex items-center justify-between font-mono text-slate-900 font-semibold">
+                      <span>
+                        {pt.lat.toFixed(6)}, {pt.lng.toFixed(6)}
+                      </span>
+                      <span className="text-[10px] font-sans rounded bg-amber-50 text-amber-800 px-1.5 py-0.5">
+                        {pt.source}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {new Date(pt.timestamp).toLocaleString()}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </aside>
+        </div>
       </div>
     </div>
   );
