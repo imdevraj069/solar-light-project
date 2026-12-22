@@ -1,11 +1,12 @@
 import { createClient } from '@/lib/supabase/server';
 import { FileBarChart } from 'lucide-react';
+import { ClientExportPanel } from '@/features/reports/client-export-panel';
 
 export default async function ReportsPage() {
   const supabase = await createClient();
   const [{ data: projects }, { data: surveys }, { data: consignments }, { data: qc }] =
     await Promise.all([
-      supabase.from('projects').select('id, name, code'),
+      supabase.from('projects').select('id, name, code').order('name', { ascending: true }),
       supabase.from('surveys').select('id, project_id, review_status'),
       supabase.from('consignments').select('id, status'),
       supabase.from('qc_inspections').select('id, status'),
@@ -15,12 +16,14 @@ export default async function ReportsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          Operational Reports & MIS
+          Operational Reports &amp; MIS
         </h1>
         <p className="text-sm text-slate-500">
-          Project-wise survey, consignment, and QC readiness summary.
+          Project-wise survey, consignment, QC readiness summary, and client report exports.
         </p>
       </div>
+
+      <ClientExportPanel projects={projects ?? []} />
 
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
         <div className="flex items-center gap-2 font-semibold text-slate-900">
