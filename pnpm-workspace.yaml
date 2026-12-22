@@ -1,2 +1,4 @@
-ignoredBuiltDependencies:
-  - core-js
+allowBuilds:
+  sharp: false
+  unrs-resolver: false
+  core-js: false

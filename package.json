@@ -41,10 +41,5 @@
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   },
-  "packageManager": "pnpm@11.9.0",
-  "pnpm": {
-    "ignoredBuiltDependencies": [
-      "core-js"
-    ]
-  }
+  "packageManager": "pnpm@11.9.0"
 }
