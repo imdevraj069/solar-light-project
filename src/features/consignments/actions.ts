@@ -96,6 +96,24 @@ export async function updateConsignmentStatusAction(
   return { success: true };
 }
 
+export interface VerifiedChecklistItem {
+  key: string;
+  label: string;
+  drive_file_id: string;
+  image_url: string;
+  uploaded_by?: string | null;
+  uploaded_at?: string | null;
+  admin_checked: boolean;
+  admin_note?: string;
+}
+
+const REQUIRED_CHECKLIST_KEYS = [
+  'sticker_50ah',
+  'battery_stuck',
+  'battery_face_upside',
+  'branding_ongc_sunboard',
+] as const;
+
 export async function approveConsignmentDispatchAction(formData: {
   consignmentId: string;
   driverId?: string;
@@ -108,9 +126,41 @@ export async function approveConsignmentDispatchAction(formData: {
   destinationLat?: number;
   destinationLng?: number;
   idempotencyKey?: string;
+  verifiedChecklist?: VerifiedChecklistItem[];
 }) {
-  await requireAdmin();
+  const session = await requireAdmin();
   const supabase = await createClient();
+
+  const checklist = formData.verifiedChecklist ?? [];
+  const missingOrUnchecked = REQUIRED_CHECKLIST_KEYS.filter((k) => {
+    const row = checklist.find((c) => c.key === k);
+    return !row || !row.drive_file_id || row.admin_checked !== true;
+  });
+  if (missingOrUnchecked.length > 0) {
+    return {
+      error: `All 4 pre-dispatch checklist photos must be uploaded by the Trader and checked by Admin before approving (${missingOrUnchecked.length} pending).`,
+    };
+  }
+
+  const now = new Date().toISOString();
+  const { error: clErr } = await supabase
+    .from('consignments')
+    .update({
+      dispatch_checklist: checklist,
+      admin_verified_by: session.userId,
+      admin_verified_at: now,
+    })
+    .eq('id', formData.consignmentId);
+
+  if (clErr) return { error: `Failed to save checklist verification: ${clErr.message}` };
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'ADMIN_VERIFY_DISPATCH_CHECKLIST',
+    entity_type: 'consignments',
+    entity_id: formData.consignmentId,
+    metadata: { checklist },
+  });
 
   const { data: tripId, error } = await supabase.rpc('approve_consignment_dispatch', {
     p_consignment_id: formData.consignmentId,

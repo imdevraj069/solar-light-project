@@ -5,8 +5,16 @@ import { Package, Truck, CheckCircle2, AlertTriangle, Plus, ExternalLink } from 
 import {
   createSupplyPackageAction,
   approveConsignmentDispatchAction,
+  type VerifiedChecklistItem,
 } from './actions';
 import { abortTripAndReplaceAction } from '../drivers/actions';
+
+const REQUIRED_DISPATCH_CHECKLIST = [
+  { key: 'sticker_50ah', label: 'The 50Ah sticker must be on each box.' },
+  { key: 'battery_stuck', label: 'The battery should be stuck in the box and should not be taken out easily.' },
+  { key: 'battery_face_upside', label: 'The battery face must be upside while loading.' },
+  { key: 'branding_ongc_sunboard', label: 'The branding plate should mention ONGC and the Sunboard material.' },
+] as const;
 
 interface OptionItem { id: string; label: string; }
 interface PackageRow {
@@ -63,6 +71,7 @@ interface ConsignmentRow {
   eway_bill_drive_id: string | null;
   loading_video_drive_id: string | null;
   status: string;
+  dispatch_checklist?: VerifiedChecklistItem[] | null;
   consignment_items?: { id: string; item_name: string; requested_qty: number; loaded_qty: number; received_qty: number }[];
   trips?: TripDetailRow[];
   loading_tasks?: LoadingTaskDetailRow[];
@@ -96,6 +105,25 @@ export function ConsignmentsClient({
   const [driverId, setDriverId] = useState(drivers[0]?.id ?? '');
   const [vehicleNo, setVehicleNo] = useState('');
   const [driverOverrides, setDriverOverrides] = useState<Record<string, string>>({});
+  const [adminChecks, setAdminChecks] = useState<Record<string, { checked: boolean; note: string }>>({});
+
+  function buildVerifiedChecklistPayload(target: ConsignmentRow | null): VerifiedChecklistItem[] {
+    const saved = Array.isArray(target?.dispatch_checklist) ? target!.dispatch_checklist! : [];
+    return REQUIRED_DISPATCH_CHECKLIST.map((item) => {
+      const existing = saved.find((s) => s.key === item.key);
+      const local = adminChecks[item.key];
+      return {
+        key: item.key,
+        label: item.label,
+        drive_file_id: existing?.drive_file_id ?? '',
+        image_url: existing?.image_url ?? (existing?.drive_file_id ? `https://drive.google.com/file/d/${existing.drive_file_id}/view` : ''),
+        uploaded_by: existing?.uploaded_by ?? null,
+        uploaded_at: existing?.uploaded_at ?? null,
+        admin_checked: local ? local.checked : Boolean(existing?.admin_checked),
+        admin_note: local ? local.note : (existing?.admin_note ?? ''),
+      };
+    });
+  }
 
   async function handleCreatePackage(e: React.FormEvent) {
     e.preventDefault();
@@ -115,6 +143,12 @@ export function ConsignmentsClient({
     if (!inspectTarget) return;
     const plannedTrips = (inspectTarget.trips ?? []).filter((t) => ['planned', 'assigned'].includes(t.status));
     if (plannedTrips.length === 0 && !driverId) return;
+    const verifiedChecklist = buildVerifiedChecklistPayload(inspectTarget);
+    const pendingItems = verifiedChecklist.filter((c) => !c.drive_file_id || !c.admin_checked);
+    if (pendingItems.length > 0) {
+      setMsg(`Complete all 4 verification checklist items before approving (${pendingItems.length} pending).`);
+      return;
+    }
     setBusy(true);
     setMsg(null);
     const res = await approveConsignmentDispatchAction({
@@ -123,6 +157,7 @@ export function ConsignmentsClient({
       vehicleNumber: plannedTrips.length > 0 ? undefined : (vehicleNo || inspectTarget.vehicle_number || 'UP70-TRUCK'),
       driverOverrides,
       idempotencyKey: `admin-dispatch-${inspectTarget.id}`,
+      verifiedChecklist,
     });
     setBusy(false);
     if (res.error) {
@@ -434,15 +469,117 @@ export function ConsignmentsClient({
               </div>
             )}
 
-            <p className="text-[11px] text-slate-500">
-              Origin, Destination, and intermediate Checkpoints are inherited from each Driver&apos;s route on the <b>Drivers</b> tab.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setInspectTarget(null)} className="px-4 py-2 rounded-lg border text-xs">Cancel</button>
-              <button disabled={busy} onClick={() => void handleApproveDispatch()} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-medium">
-                {busy ? 'Approving...' : 'Approve & Dispatch All Shipments'}
-              </button>
-            </div>
+            {/* Pre-Dispatch Verification Checklist (Trader Photos → Admin Check) */}
+            {(() => {
+              const items = buildVerifiedChecklistPayload(inspectTarget);
+              const verifiedCount = items.filter((it) => Boolean(it.drive_file_id) && it.admin_checked).length;
+              const allReady = verifiedCount === REQUIRED_DISPATCH_CHECKLIST.length;
+              return (
+                <>
+                  <div className="rounded-lg border border-amber-200 bg-amber-50/40 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-900">
+                          Mandatory Pre-Dispatch Verification Checklist
+                        </h4>
+                        <p className="text-[11px] text-slate-600">
+                          Review each Trader-uploaded photo and check the box to confirm before dispatch.
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          allReady ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {verifiedCount} / 4 Verified
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {items.map((item, idx) => {
+                        const hasPhoto = Boolean(item.drive_file_id);
+                        return (
+                          <div
+                            key={item.key}
+                            className={`rounded-lg border bg-white p-2.5 text-xs space-y-1.5 ${
+                              hasPhoto && item.admin_checked ? 'border-emerald-300' : 'border-slate-200'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <label className="flex items-start gap-2 cursor-pointer flex-1 min-w-[200px]">
+                                <input
+                                  type="checkbox"
+                                  disabled={!hasPhoto}
+                                  checked={hasPhoto && item.admin_checked}
+                                  onChange={(e) =>
+                                    setAdminChecks((prev) => ({
+                                      ...prev,
+                                      [item.key]: {
+                                        checked: e.target.checked,
+                                        note: prev[item.key]?.note ?? item.admin_note ?? '',
+                                      },
+                                    }))
+                                  }
+                                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600"
+                                />
+                                <span className="font-medium text-slate-900">
+                                  {idx + 1}. {item.label}
+                                </span>
+                              </label>
+
+                              {hasPhoto ? (
+                                <a
+                                  href={item.image_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 rounded bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 hover:bg-sky-100"
+                                >
+                                  <ExternalLink className="h-3 w-3" /> View Photo
+                                </a>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+                                  <AlertTriangle className="h-3 w-3" /> Trader Photo Missing
+                                </span>
+                              )}
+                            </div>
+
+                            <input
+                              type="text"
+                              placeholder="Optional verification note..."
+                              value={adminChecks[item.key]?.note ?? item.admin_note ?? ''}
+                              onChange={(e) =>
+                                setAdminChecks((prev) => ({
+                                  ...prev,
+                                  [item.key]: {
+                                    checked: prev[item.key]?.checked ?? item.admin_checked,
+                                    note: e.target.value,
+                                  },
+                                }))
+                              }
+                              className="w-full rounded border border-slate-200 px-2 py-1 text-[11px]"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-slate-500">
+                    Origin, Destination, and intermediate Checkpoints are inherited from each Driver&apos;s route on the <b>Drivers</b> tab.
+                  </p>
+                  <div className="flex justify-end gap-2">
+                    <button onClick={() => setInspectTarget(null)} className="px-4 py-2 rounded-lg border text-xs">Cancel</button>
+                    <button
+                      disabled={busy || !allReady}
+                      onClick={() => void handleApproveDispatch()}
+                      className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-medium disabled:opacity-50"
+                    >
+                      {busy ? 'Approving...' : 'Approve & Dispatch All Shipments'}
+                    </button>
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}
