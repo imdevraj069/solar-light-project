@@ -1,5 +1,5 @@
 {
-  "latestVersion": "4.1.0",
+  "latestVersion": "4.2.1",
   "downloadUrl": "https://ssprojectmanagementhub.vercel.app/solar-field-survey.apk",
-  "releaseNotes": "Recommended update (v4.1.0): Bundles inline video playback preview before uploading loading videos, fixes offline dynamic form/checklist sync for installers, and adds diagnostic logging for driver GPS tracking."
+  "releaseNotes": "Recommended update (v4.2.1): Adds WAKE_LOCK, boot, and battery-exemption permissions so live 15s driver GPS tracking survives swiping the app from Recents."
 }
