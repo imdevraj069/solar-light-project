@@ -20,6 +20,25 @@ interface TrackPoint {
   lng: number;
   timestamp: string;
   source: string;
+  speedMps?: number | null;
+  accuracyMeters?: number | null;
+}
+
+function calcDistanceKm(points: TrackPoint[]): number {
+  if (points.length < 2) return 0;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  let totalM = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const dLat = toRad(b.lat - a.lat);
+    const dLon = toRad(b.lng - a.lng);
+    const h =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLon / 2) ** 2;
+    totalM += 2 * 6371000 * Math.asin(Math.sqrt(h));
+  }
+  return totalM / 1000;
 }
 
 interface PublicTrackMapProps {
@@ -52,8 +71,14 @@ export function PublicTrackMap({
   );
   const [checkpoints, setCheckpoints] =
     useState<CheckpointItem[]>(initialCheckpoints);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const mapRef = useRef<HTMLDivElement | null>(null);
   const leafletMapRef = useRef<import('leaflet').Map | null>(null);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 5000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const pushPoint = useCallback(
     (lat: number, lng: number, timestamp: string, source: string) => {
@@ -91,6 +116,26 @@ export function PublicTrackMap({
         .then((d) => {
           if (Array.isArray(d?.checkpoints)) {
             setCheckpoints(d.checkpoints as CheckpointItem[]);
+          }
+          if (Array.isArray(d?.recentPoints) && d.recentPoints.length > 0) {
+            const serverPts: TrackPoint[] = (
+              d.recentPoints as Array<{
+                latitude: number;
+                longitude: number;
+                speed_mps?: number | null;
+                accuracy_meters?: number | null;
+                recorded_at: string;
+              }>
+            ).map((p) => ({
+              lat: p.latitude,
+              lng: p.longitude,
+              timestamp: p.recorded_at,
+              source: 'Server',
+              speedMps: p.speed_mps ?? null,
+              accuracyMeters: p.accuracy_meters ?? null,
+            }));
+            setHistory(serverPts.slice(-1000));
+            setLivePos(serverPts[serverPts.length - 1]);
           }
         })
         .catch(() => {});
@@ -294,13 +339,50 @@ export function PublicTrackMap({
               <Truck className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-slate-900">
-                Live Truck Stream {vehicleNumber ? `· ${vehicleNumber}` : ''}
-              </h1>
-              <p className="text-xs text-slate-500 flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg font-bold text-slate-900">
+                  Live Truck Stream {vehicleNumber ? `· ${vehicleNumber}` : ''}
+                </h1>
+                {(() => {
+                  const ageSec = livePos
+                    ? Math.max(0, Math.round((nowMs - new Date(livePos.timestamp).getTime()) / 1000))
+                    : null;
+                  if (ageSec === null) {
+                    return (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                        Waiting
+                      </span>
+                    );
+                  }
+                  if (ageSec < 30) {
+                    return (
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+                        ● Live ({ageSec}s ago)
+                      </span>
+                    );
+                  }
+                  if (ageSec <= 120) {
+                    return (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800">
+                        ● Delayed ({ageSec}s ago)
+                      </span>
+                    );
+                  }
+                  return (
+                    <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
+                      ● Offline ({Math.round(ageSec / 60)}m ago)
+                    </span>
+                  );
+                })()}
+              </div>
+              <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
                 <Radio className="h-3.5 w-3.5 text-amber-500 animate-pulse" />
                 {livePos
-                  ? `Streaming live (${livePos.lat.toFixed(5)}, ${livePos.lng.toFixed(5)}) · ${new Date(livePos.timestamp).toLocaleTimeString()}`
+                  ? `${livePos.lat.toFixed(5)}, ${livePos.lng.toFixed(5)} · Speed: ${
+                      livePos.speedMps != null ? (livePos.speedMps * 3.6).toFixed(1) : '0.0'
+                    } km/h · Accuracy: ±${
+                      livePos.accuracyMeters != null ? Math.round(livePos.accuracyMeters) : '—'
+                    }m · Distance: ${calcDistanceKm(history).toFixed(2)} km`
                   : 'Listening for live GPS stream...'}
               </p>
             </div>
