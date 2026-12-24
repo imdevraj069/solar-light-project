@@ -42,10 +42,32 @@ export async function GET(
       .order('sequence_order', { ascending: true }),
   ]);
 
+  let recentPoints: Array<{
+    latitude: number;
+    longitude: number;
+    speed_mps: number | null;
+    accuracy_meters: number | null;
+    recorded_at: string;
+  }> = [];
+
+  if (activeTrip?.id) {
+    const { data: pts } = await admin
+      .from('trip_location_points')
+      .select('latitude, longitude, speed_mps, accuracy_meters, recorded_at')
+      .eq('trip_id', activeTrip.id)
+      .order('recorded_at', { ascending: false })
+      .limit(1000);
+    recentPoints = (pts ?? []).reverse();
+  }
+
+  const lastPoint = recentPoints.length > 0 ? recentPoints[recentPoints.length - 1] : null;
+
   return NextResponse.json({
     vehicleNumber: activeTrip?.vehicle_number ?? tracking.vehicle_number,
     tripId: activeTrip?.id ?? null,
     tripStatus: activeTrip?.status ?? null,
     checkpoints: checkpoints ?? [],
+    recentPoints,
+    lastSeenAt: lastPoint?.recorded_at ?? null,
   });
 }
