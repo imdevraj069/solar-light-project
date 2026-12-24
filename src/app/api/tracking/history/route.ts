@@ -86,7 +86,46 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'No valid GPS points provided' }, { status: 400 });
   }
 
-  const rows = validPoints.map((p) => ({
+  // Stationary deduplication: skip redundant DB rows (< 5m and < 60s from previous saved point)
+  const haversineMeters = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+    const toRad = (d: number) => (d * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLon = toRad(lon2 - lon1);
+    const a =
+      Math.sin(dLat / 2) ** 2 +
+      Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+    return 2 * 6371000 * Math.asin(Math.sqrt(a));
+  };
+
+  const { data: lastSaved } = await supabase
+    .from('trip_location_points')
+    .select('latitude, longitude, recorded_at')
+    .eq('subject_type', subjectType)
+    .eq('subject_id', subjectId)
+    .order('recorded_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  let prevLat = lastSaved ? Number(lastSaved.latitude) : null;
+  let prevLng = lastSaved ? Number(lastSaved.longitude) : null;
+  let prevTs = lastSaved ? new Date(String(lastSaved.recorded_at)).getTime() : null;
+
+  const dedupedPoints = validPoints.filter((p) => {
+    const ts = new Date(p.recordedAt).getTime();
+    if (prevLat !== null && prevLng !== null && prevTs !== null && Number.isFinite(ts)) {
+      const dist = haversineMeters(prevLat, prevLng, p.latitude, p.longitude);
+      const elapsedSec = Math.abs(ts - prevTs) / 1000;
+      if (dist < 5 && elapsedSec < 60) {
+        return false;
+      }
+    }
+    prevLat = p.latitude;
+    prevLng = p.longitude;
+    prevTs = Number.isFinite(ts) ? ts : prevTs;
+    return true;
+  });
+
+  const rows = dedupedPoints.map((p) => ({
     app_id: 'solar_street_management',
     subject_type: subjectType,
     subject_id: subjectId,
@@ -100,12 +139,14 @@ export async function POST(request: NextRequest) {
     recorded_at: p.recordedAt,
   }));
 
-  const { error } = await supabase.from('trip_location_points').insert(rows);
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  if (rows.length > 0) {
+    const { error } = await supabase.from('trip_location_points').insert(rows);
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
   }
 
-  // Broadcast ONLY the latest point on reconnect/batch sync (avoid flooding viewers)
+  // Always broadcast the latest live position to viewers (even when stationary dedupe skipped DB insert)
   const latest = validPoints[validPoints.length - 1];
   await publishLocationEvent({
     type: 'latest_position',
@@ -115,5 +156,5 @@ export async function POST(request: NextRequest) {
     serverTimestamp: new Date().toISOString(),
   });
 
-  return NextResponse.json({ inserted: rows.length });
+  return NextResponse.json({ inserted: rows.length, skippedStationary: validPoints.length - rows.length });
 }
