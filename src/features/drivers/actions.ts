@@ -178,8 +178,19 @@ export async function addCheckpointAction(formData: {
   const session = await requireAdmin();
   const supabase = await createClient();
 
+  // Auto-link to the driver's latest assigned or active trip so geofence auto-crossing & Vendor tracking see it
+  const { data: activeTrip } = await supabase
+    .from('trips')
+    .select('id')
+    .eq('driver_id', formData.driver_id)
+    .in('status', ['active', 'assigned'])
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
   const { error } = await supabase.from('driver_checkpoints').insert({
     driver_id: formData.driver_id,
+    trip_id: activeTrip?.id ?? null,
     name: formData.name.trim(),
     latitude: formData.latitude,
     longitude: formData.longitude,
