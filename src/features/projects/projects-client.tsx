@@ -24,6 +24,9 @@ export function ProjectsClient({
   // New Project Form
   const [pName, setPName] = useState('');
   const [pCode, setPCode] = useState('');
+  const [pWhName, setPWhName] = useState('');
+  const [pWhLat, setPWhLat] = useState('');
+  const [pWhLng, setPWhLng] = useState('');
   const [creatingProject, setCreatingProject] = useState(false);
 
   // New Village Form
@@ -66,6 +69,9 @@ export function ProjectsClient({
     const res = await createProjectAction({
       name: pName,
       code: pCode,
+      warehouse_name: pWhName.trim() || undefined,
+      warehouse_latitude: pWhLat.trim() ? Number(pWhLat.trim()) : null,
+      warehouse_longitude: pWhLng.trim() ? Number(pWhLng.trim()) : null,
     });
     setCreatingProject(false);
 
@@ -78,6 +84,9 @@ export function ProjectsClient({
       setSelectedProjectId((res.data as Project).id);
       setPName('');
       setPCode('');
+      setPWhName('');
+      setPWhLat('');
+      setPWhLng('');
       toast.success('Project created');
     }
   }
@@ -145,6 +154,26 @@ export function ProjectsClient({
               onChange={(e) => setPCode(e.target.value)}
               className="col-span-2 sm:col-span-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
             />
+            <div className="col-span-2 grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1">
+              <input
+                placeholder="Warehouse name (optional)"
+                value={pWhName}
+                onChange={(e) => setPWhName(e.target.value)}
+                className="sm:col-span-2 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-500"
+              />
+              <input
+                placeholder="Lat (opt)"
+                value={pWhLat}
+                onChange={(e) => setPWhLat(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-900 placeholder:text-slate-500"
+              />
+              <input
+                placeholder="Lng (opt)"
+                value={pWhLng}
+                onChange={(e) => setPWhLng(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-900 placeholder:text-slate-500"
+              />
+            </div>
             <button
               type="submit"
               disabled={creatingProject}

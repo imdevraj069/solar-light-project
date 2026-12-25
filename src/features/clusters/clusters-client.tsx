@@ -34,6 +34,9 @@ export function ClustersClient({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [clusterName, setClusterName] = useState('');
   const [clusterCode, setClusterCode] = useState('');
+  const [dropName, setDropName] = useState('');
+  const [dropLat, setDropLat] = useState('');
+  const [dropLng, setDropLng] = useState('');
   const [creating, setCreating] = useState(false);
 
   const projectSurveys = approvedSurveys.filter((s) => {
@@ -61,6 +64,9 @@ export function ClustersClient({
       name: clusterName,
       code: clusterCode,
       survey_ids: selectedIds,
+      drop_location_name: dropName.trim() || undefined,
+      drop_latitude: dropLat.trim() ? Number(dropLat.trim()) : null,
+      drop_longitude: dropLng.trim() ? Number(dropLng.trim()) : null,
     });
     setCreating(false);
 
@@ -72,6 +78,9 @@ export function ClustersClient({
     toast.success(`Cluster created with ${selectedIds.length} locations`);
     setClusterName('');
     setClusterCode('');
+    setDropName('');
+    setDropLat('');
+    setDropLng('');
     setSelectedIds([]);
   }
 
@@ -135,6 +144,26 @@ export function ClustersClient({
               {creating && <Loader2 className="h-4 w-4 animate-spin" />}
               Create ({selectedIds.length})
             </button>
+            <div className="w-full grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1">
+              <input
+                placeholder="Drop location name (opt)"
+                value={dropName}
+                onChange={(e) => setDropName(e.target.value)}
+                className="sm:col-span-2 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-500"
+              />
+              <input
+                placeholder="Drop lat (opt)"
+                value={dropLat}
+                onChange={(e) => setDropLat(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-900 placeholder:text-slate-500"
+              />
+              <input
+                placeholder="Drop lng (opt)"
+                value={dropLng}
+                onChange={(e) => setDropLng(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-900 placeholder:text-slate-500"
+              />
+            </div>
           </form>
 
           <div className="space-y-2 max-h-96 overflow-y-auto">
