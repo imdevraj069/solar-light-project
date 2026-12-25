@@ -60,6 +60,8 @@ export function LocationsMapClient({
   const router = useRouter();
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<import('leaflet').Map | null>(null);
+  const viewRef = useRef<{ center: [number, number]; zoom: number } | null>(null);
+  const lastProjectRef = useRef<string | null>(null);
   const [projectFilter, setProjectFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [satellite, setSatellite] = useState(false);
@@ -112,17 +114,27 @@ export function LocationsMapClient({
       if (cancelled || !mapContainerRef.current) return;
 
       if (mapInstanceRef.current) {
+        const c = mapInstanceRef.current.getCenter();
+        viewRef.current = { center: [c.lat, c.lng], zoom: mapInstanceRef.current.getZoom() };
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
       }
 
+      const projectChanged = lastProjectRef.current !== projectFilter;
       const defaultCenter: [number, number] =
-        filtered.length > 0
+        !projectChanged && viewRef.current
+          ? viewRef.current.center
+          : filtered.length > 0
           ? [filtered[0].latitude, filtered[0].longitude]
           : [25.4358, 81.8463];
+      const defaultZoom = !projectChanged && viewRef.current ? viewRef.current.zoom : 14;
 
-      const map = L.map(mapContainerRef.current).setView(defaultCenter, 14);
+      const map = L.map(mapContainerRef.current).setView(defaultCenter, defaultZoom);
       mapInstanceRef.current = map;
+      map.on('moveend zoomend', () => {
+        const c = map.getCenter();
+        viewRef.current = { center: [c.lat, c.lng], zoom: map.getZoom() };
+      });
 
       setTimeout(() => map.invalidateSize(), 100);
 
@@ -365,9 +377,10 @@ export function LocationsMapClient({
         });
       }
 
-      if (bounds.length > 1 && !selectMode) {
+      if (bounds.length > 1 && projectChanged) {
         map.fitBounds(bounds, { padding: [40, 40] });
       }
+      lastProjectRef.current = projectFilter;
     }
 
     initMap();
@@ -379,7 +392,7 @@ export function LocationsMapClient({
         mapInstanceRef.current = null;
       }
     };
-  }, [filtered, satellite, shiftingMode, suggestedCoords, selectMode, selectTool, selectedIds, showHeatmap, clusters, clusterLocations]);
+  }, [filtered, projectFilter, satellite, shiftingMode, suggestedCoords, selectMode, selectTool, selectedIds, showHeatmap, clusters, clusterLocations]);
 
   async function handleSaveShifting() {
     if (!selectedSurvey || !suggestedCoords) {
