@@ -37,7 +37,7 @@ export async function GET(
       .maybeSingle(),
     admin
       .from('driver_checkpoints')
-      .select('id, name, latitude, longitude, is_origin, is_destination, is_crossed, crossed_at')
+      .select('id, name, latitude, longitude, is_origin, is_destination, is_crossed, crossed_at, branch_group, is_skipped')
       .eq('driver_id', tracking.driver_id)
       .order('sequence_order', { ascending: true }),
   ]);

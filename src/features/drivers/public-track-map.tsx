@@ -13,6 +13,8 @@ export interface CheckpointItem {
   is_destination: boolean;
   is_crossed: boolean;
   crossed_at: string | null;
+  branch_group?: string | null;
+  is_skipped?: boolean;
 }
 
 interface TrackPoint {
@@ -465,18 +467,23 @@ export function PublicTrackMap({
             {checkpoints.length > 0 && (
               <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
                 <h2 className="text-sm font-semibold text-slate-900">
-                  Route Checkpoints ({checkpoints.filter((c) => c.is_crossed).length} / {checkpoints.length} Crossed)
+                  Route Checkpoints ({checkpoints.filter((c) => !c.is_skipped && c.is_crossed).length} / {checkpoints.filter((c) => !c.is_skipped).length} Crossed)
                 </h2>
                 <div className="divide-y divide-slate-100">
                   {checkpoints.map((cp, idx) => (
-                    <div key={cp.id} className="py-2.5 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2">
+                    <div
+                      key={cp.id}
+                      className={`py-2.5 flex items-center justify-between text-xs ${
+                        cp.is_skipped ? 'opacity-50' : ''
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
                         {cp.is_crossed ? (
                           <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                         ) : (
                           <Clock className="h-4 w-4 text-slate-400" />
                         )}
-                        <span className="font-medium text-slate-900">
+                        <span className={`font-medium ${cp.is_skipped ? 'line-through text-slate-500' : 'text-slate-900'}`}>
                           {cp.name}{' '}
                           {(cp.is_origin ?? idx === 0)
                             ? '(Origin)'
@@ -484,9 +491,16 @@ export function PublicTrackMap({
                             ? '(Destination)'
                             : ''}
                         </span>
+                        {cp.branch_group && (
+                          <span className="rounded bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+                            Route {cp.branch_group}
+                          </span>
+                        )}
                       </div>
                       <span className="text-slate-500">
-                        {cp.is_crossed && cp.crossed_at
+                        {cp.is_skipped
+                          ? 'Skipped'
+                          : cp.is_crossed && cp.crossed_at
                           ? `Crossed at ${new Date(cp.crossed_at).toLocaleTimeString()}`
                           : 'Pending'}
                       </span>
