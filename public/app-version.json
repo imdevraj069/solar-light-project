@@ -1,5 +1,5 @@
 {
-  "latestVersion": "4.2.1",
+  "latestVersion": "4.3.0",
   "downloadUrl": "https://ssprojectmanagementhub.vercel.app/solar-field-survey.apk",
-  "releaseNotes": "Recommended update (v4.2.1): Adds WAKE_LOCK, boot, and battery-exemption permissions so live 15s driver GPS tracking survives swiping the app from Recents."
+  "releaseNotes": "Recommended update (v4.3.0): Native WakeLock GPS stream for locked screens, mandatory Allow all the time location check before starting trips, and Pause/Resume GPS button removed."
 }
