@@ -53,6 +53,8 @@ export function LocationsMapClient({
   } | null>(null);
   const [shiftReason, setShiftReason] = useState('');
   const [savingShift, setSavingShift] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   const filtered = useMemo(() => {
     return surveys.filter((s) => {
@@ -108,10 +110,11 @@ export function LocationsMapClient({
 
       filtered.forEach((s) => {
         const color = STATUS_COLORS[s.review_status] ?? '#f59e0b';
+        const isPicked = selectedIds.includes(s.id);
         const pinIcon = L.divIcon({
           className: '',
-          html: `<svg width="26" height="34" viewBox="0 0 26 34" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,0.35))">
-            <path d="M13 0C5.82 0 0 5.82 0 13C0 22.75 13 34 13 34C13 34 26 22.75 26 13C26 5.82 20.18 0 13 0Z" fill="${color}" stroke="#ffffff" stroke-width="2"/>
+          html: `<svg width="26" height="34" viewBox="0 0 26 34" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,0.35))${isPicked ? ' drop-shadow(0 0 6px #2563eb)' : ''}">
+            <path d="M13 0C5.82 0 0 5.82 0 13C0 22.75 13 34 13 34C13 34 26 22.75 26 13C26 5.82 20.18 0 13 0Z" fill="${isPicked ? '#2563eb' : color}" stroke="#ffffff" stroke-width="2"/>
             <circle cx="13" cy="13" r="4.5" fill="#ffffff"/>
           </svg>`,
           iconSize: [26, 34],
@@ -177,7 +180,42 @@ export function LocationsMapClient({
         });
       }
 
-      if (bounds.length > 1) {
+      if (selectMode) {
+        map.dragging.disable();
+        let startLatLng: import('leaflet').LatLng | null = null;
+        let box: import('leaflet').Rectangle | null = null;
+        map.on('mousedown', (e) => {
+          startLatLng = e.latlng;
+          if (box) map.removeLayer(box);
+          box = L.rectangle(L.latLngBounds(startLatLng, startLatLng), {
+            color: '#2563eb',
+            weight: 2,
+            dashArray: '5,5',
+            fillOpacity: 0.15,
+          }).addTo(map);
+        });
+        map.on('mousemove', (e) => {
+          if (startLatLng && box) {
+            box.setBounds(L.latLngBounds(startLatLng, e.latlng));
+          }
+        });
+        map.on('mouseup', (e) => {
+          if (!startLatLng) return;
+          const b = L.latLngBounds(startLatLng, e.latlng);
+          const inside = filtered
+            .filter((s) => b.contains([s.latitude, s.longitude]))
+            .map((s) => s.id);
+          setSelectedIds(inside);
+          toast.success(`Selected ${inside.length} location(s)`);
+          startLatLng = null;
+          if (box) {
+            map.removeLayer(box);
+            box = null;
+          }
+        });
+      }
+
+      if (bounds.length > 1 && !selectMode) {
         map.fitBounds(bounds, { padding: [40, 40] });
       }
     }
@@ -191,7 +229,7 @@ export function LocationsMapClient({
         mapInstanceRef.current = null;
       }
     };
-  }, [filtered, satellite, shiftingMode, suggestedCoords]);
+  }, [filtered, satellite, shiftingMode, suggestedCoords, selectMode, selectedIds]);
 
   async function handleSaveShifting() {
     if (!selectedSurvey || !suggestedCoords) {
@@ -265,8 +303,50 @@ export function LocationsMapClient({
             <Layers className="h-3.5 w-3.5 text-amber-600" />
             {satellite ? 'Street View' : 'Satellite View'}
           </button>
+
+          <button
+            onClick={() => setSelectMode((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+              selectMode
+                ? 'border-blue-600 bg-blue-600 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            {selectMode ? 'Exit Select Mode' : 'Drag to Select'}
+          </button>
         </div>
       </div>
+
+      {(selectMode || selectedIds.length > 0) && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs text-blue-900 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {selectMode ? (
+              <><strong>Drag-to-Select Active:</strong> Drag a box on the map to select pins.</>
+            ) : (
+              <><strong>{selectedIds.length}</strong> location(s) selected.</>
+            )}
+            {selectMode && selectedIds.length > 0 && ` (${selectedIds.length} selected)`}
+          </span>
+          <div className="flex items-center gap-3">
+            {selectedIds.length > 0 && (
+              <a
+                href="/admin/clusters"
+                className="font-semibold text-blue-700 hover:underline"
+              >
+                Open Clusters →
+              </a>
+            )}
+            {selectedIds.length > 0 && (
+              <button
+                onClick={() => setSelectedIds([])}
+                className="text-slate-600 hover:underline"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {shiftingMode && (
         <div className="rounded-lg border border-purple-300 bg-purple-50 px-4 py-2.5 text-xs text-purple-900 flex items-center justify-between">
