@@ -303,28 +303,36 @@ export function LocationsMapClient({
             const avgLat = pts.reduce((a, p) => a + p.latitude, 0) / pts.length;
             const avgLng = pts.reduce((a, p) => a + p.longitude, 0) / pts.length;
             const color = cl.heatmap_color || palette[ci % palette.length];
-            const radiusM = Math.max(300, Math.min(2200, pts.length * 60));
-            // 3-layer smooth concentric heatmap glow
+            const maxDistM = pts.reduce(
+              (m, p) => Math.max(m, map.distance([avgLat, avgLng], [p.latitude, p.longitude])),
+              0
+            );
+            const coverRadiusM = Math.max(180, maxDistM + 140);
+            // Soft outer wash covering 100% of member poles
             L.circle([avgLat, avgLng], {
-              radius: radiusM * 1.45,
+              radius: coverRadiusM * 1.15,
               stroke: false,
               fillColor: color,
               fillOpacity: 0.1,
             }).addTo(map);
+            // Primary dashed boundary around all member poles
             L.circle([avgLat, avgLng], {
-              radius: radiusM,
+              radius: coverRadiusM,
               color,
               weight: 1.5,
               dashArray: '6, 5',
               fillColor: color,
-              fillOpacity: 0.18,
+              fillOpacity: 0.14,
             }).addTo(map);
-            L.circle([avgLat, avgLng], {
-              radius: radiusM * 0.55,
-              stroke: false,
-              fillColor: color,
-              fillOpacity: 0.28,
-            }).addTo(map);
+            // Per-pole soft heat spots so density truly reflects every location
+            pts.forEach((p) => {
+              L.circle([p.latitude, p.longitude], {
+                radius: Math.max(60, Math.min(180, coverRadiusM * 0.18)),
+                stroke: false,
+                fillColor: color,
+                fillOpacity: 0.25,
+              }).addTo(map);
+            });
             // Clean floating cluster label pill
             L.marker([avgLat, avgLng], {
               interactive: false,
