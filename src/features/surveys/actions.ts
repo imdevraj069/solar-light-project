@@ -52,7 +52,7 @@ export async function submitSurveyReviewAction(formData: {
 }
 
 export async function deleteSurveyAction(surveyId: string) {
-  const session = await requireSuperAdmin();
+  const session = await requireAdmin();
   const supabase = await createClient();
 
   await supabase.from('cluster_locations').delete().eq('survey_id', surveyId);

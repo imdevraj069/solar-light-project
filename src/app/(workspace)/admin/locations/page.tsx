@@ -12,7 +12,7 @@ export default async function LocationsMapPage() {
     await Promise.all([
       supabase
         .from('surveys')
-        .select('*, survey_media(drive_file_id, thumbnail_drive_file_id)')
+        .select('*, survey_media(drive_file_id)')
         .order('captured_at', { ascending: false }),
       supabase.from('projects').select('id, name').order('name', { ascending: true }),
       supabase.from('project_agents').select('*').eq('status', 'active'),

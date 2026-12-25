@@ -367,26 +367,24 @@ export function SurveysClient({
             />
 
             <div className="flex flex-wrap gap-2 justify-end">
-              {isSuperAdmin && (
-                <button
-                  disabled={submitting}
-                  onClick={async () => {
-                    if (!confirm(`Delete survey ${selectedSurvey.pole_id}?`)) return;
-                    setSubmitting(true);
-                    const res = await deleteSurveyAction(selectedSurvey.id);
-                    setSubmitting(false);
-                    if (res.error) toast.error(res.error);
-                    else {
-                      toast.success('Survey deleted');
-                      setSelectedSurvey(null);
-                    }
-                  }}
-                  className="mr-auto inline-flex items-center gap-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white px-3 py-2 text-xs font-medium"
-                >
-                  <Trash2 className="h-4 w-4" />
-                  Delete Survey
-                </button>
-              )}
+              <button
+                disabled={submitting}
+                onClick={async () => {
+                  if (!confirm(`Delete survey ${selectedSurvey.pole_id}?`)) return;
+                  setSubmitting(true);
+                  const res = await deleteSurveyAction(selectedSurvey.id);
+                  setSubmitting(false);
+                  if (res.error) toast.error(res.error);
+                  else {
+                    toast.success('Survey deleted');
+                    setSelectedSurvey(null);
+                  }
+                }}
+                className="mr-auto inline-flex items-center gap-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white px-3 py-2 text-xs font-medium"
+              >
+                <Trash2 className="h-4 w-4" />
+                Delete Survey
+              </button>
               <button
                 disabled={submitting}
                 onClick={() => handleReview('rejected')}

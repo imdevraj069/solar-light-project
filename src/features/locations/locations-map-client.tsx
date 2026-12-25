@@ -17,7 +17,7 @@ export interface MapSurveyItem {
   review_status: string;
   project_id: string | null;
   agent_id: string;
-  survey_media?: { drive_file_id: string | null; thumbnail_drive_file_id: string | null }[];
+  survey_media?: { drive_file_id: string | null }[];
 }
 
 interface LocationsMapClientProps {

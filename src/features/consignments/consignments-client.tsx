@@ -310,8 +310,14 @@ export function ConsignmentsClient({
       </div>
 
       {inspectTarget && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
+        <div
+          onClick={() => setInspectTarget(null)}
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4"
+          >
             <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
               <CheckCircle2 className="h-5 w-5 text-emerald-600" />
               Verify &amp; Approve Dispatch · {inspectTarget.consignment_number}
