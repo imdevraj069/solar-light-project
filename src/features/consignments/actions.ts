@@ -162,6 +162,33 @@ export async function approveConsignmentDispatchAction(formData: {
     metadata: { checklist },
   });
 
+  let autoDestName = formData.destinationName ?? null;
+  let autoDestLat = formData.destinationLat ?? null;
+  let autoDestLng = formData.destinationLng ?? null;
+
+  if (autoDestLat == null || autoDestLng == null) {
+    const { data: consProj } = await supabase
+      .from('consignments')
+      .select('supply_packages(projects(warehouse_name, warehouse_latitude, warehouse_longitude))')
+      .eq('id', formData.consignmentId)
+      .maybeSingle();
+    const sp = (consProj as {
+      supply_packages?: {
+        projects?: {
+          warehouse_name?: string | null;
+          warehouse_latitude?: number | null;
+          warehouse_longitude?: number | null;
+        } | null;
+      } | null;
+    } | null)?.supply_packages;
+    const proj = sp?.projects;
+    if (proj?.warehouse_latitude != null && proj?.warehouse_longitude != null) {
+      autoDestName = autoDestName ?? proj.warehouse_name ?? 'Project Warehouse';
+      autoDestLat = proj.warehouse_latitude;
+      autoDestLng = proj.warehouse_longitude;
+    }
+  }
+
   const { data: tripId, error } = await supabase.rpc('approve_consignment_dispatch', {
     p_consignment_id: formData.consignmentId,
     p_driver_id: formData.driverId ?? null,
@@ -169,9 +196,9 @@ export async function approveConsignmentDispatchAction(formData: {
     p_origin_name: formData.originName ?? 'Dispatch Warehouse',
     p_origin_lat: formData.originLat ?? null,
     p_origin_lng: formData.originLng ?? null,
-    p_dest_name: formData.destinationName ?? 'Project Site',
-    p_dest_lat: formData.destinationLat ?? null,
-    p_dest_lng: formData.destinationLng ?? null,
+    p_dest_name: autoDestName ?? 'Project Site',
+    p_dest_lat: autoDestLat,
+    p_dest_lng: autoDestLng,
     p_idempotency_key: formData.idempotencyKey ?? null,
     p_driver_overrides: formData.driverOverrides ?? {},
   });
