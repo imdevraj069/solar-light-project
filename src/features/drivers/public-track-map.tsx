@@ -78,6 +78,8 @@ export function PublicTrackMap({
   const isCompleted = tripStatus === 'completed';
   const mapRef = useRef<HTMLDivElement | null>(null);
   const leafletMapRef = useRef<import('leaflet').Map | null>(null);
+  const viewRef = useRef<{ center: [number, number]; zoom: number } | null>(null);
+  const didInitialFitRef = useRef(false);
 
   useEffect(() => {
     if (isCompleted) return;
@@ -259,16 +261,25 @@ export function PublicTrackMap({
       if (cancelled || !mapRef.current) return;
 
       if (leafletMapRef.current) {
+        const c = leafletMapRef.current.getCenter();
+        viewRef.current = { center: [c.lat, c.lng], zoom: leafletMapRef.current.getZoom() };
         leafletMapRef.current.remove();
         leafletMapRef.current = null;
       }
 
-      const center: [number, number] = livePos
+      const center: [number, number] = viewRef.current
+        ? viewRef.current.center
+        : livePos
         ? [livePos.lat, livePos.lng]
         : [checkpoints[0].latitude, checkpoints[0].longitude];
+      const zoom = viewRef.current ? viewRef.current.zoom : 13;
 
-      const map = L.map(mapRef.current).setView(center, 13);
+      const map = L.map(mapRef.current).setView(center, zoom);
       leafletMapRef.current = map;
+      map.on('moveend zoomend', () => {
+        const c = map.getCenter();
+        viewRef.current = { center: [c.lat, c.lng], zoom: map.getZoom() };
+      });
 
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
@@ -324,8 +335,9 @@ export function PublicTrackMap({
           .openPopup();
       }
 
-      if (boundsPoints.length > 1) {
+      if (boundsPoints.length > 1 && !didInitialFitRef.current) {
         map.fitBounds(boundsPoints, { padding: [40, 40], maxZoom: 15 });
+        didInitialFitRef.current = true;
       }
     }
     renderMap();
