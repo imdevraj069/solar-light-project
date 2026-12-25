@@ -92,8 +92,15 @@ export function PublicTrackMap({
   }, [isCompleted]);
 
   const pushPoint = useCallback(
-    (lat: number, lng: number, timestamp: string, source: string) => {
-      const pt: TrackPoint = { lat, lng, timestamp, source };
+    (
+      lat: number,
+      lng: number,
+      timestamp: string,
+      source: string,
+      speedMps?: number | null,
+      accuracyMeters?: number | null
+    ) => {
+      const pt: TrackPoint = { lat, lng, timestamp, source, speedMps: speedMps ?? null, accuracyMeters: accuracyMeters ?? null };
       setLivePos(pt);
       setLastPingAt(Date.now());
       setHistory((prev) => {
@@ -488,7 +495,16 @@ export function PublicTrackMap({
   const pctDone = activeCps.length > 0 ? Math.round((crossedCount / activeCps.length) * 100) : 0;
   const refMs = lastPingAt ?? (livePos ? new Date(livePos.timestamp).getTime() : null);
   const ageSec = refMs !== null ? Math.max(0, Math.round((nowMs - refMs) / 1000)) : null;
-  const speedKmh = livePos?.speedMps != null ? livePos.speedMps * 3.6 : 0;
+  let speedKmh = livePos?.speedMps != null && livePos.speedMps > 0 ? livePos.speedMps * 3.6 : 0;
+  if (speedKmh <= 0 && history.length >= 2) {
+    const a = history[history.length - 2];
+    const b = history[history.length - 1];
+    const dtSec = Math.abs(new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()) / 1000;
+    if (dtSec > 0 && dtSec < 600) {
+      const dKm = calcDistanceKm([a, b]);
+      speedKmh = (dKm / dtSec) * 3600;
+    }
+  }
   const isMoving = speedKmh > 2;
 
   const fitRoute = () => {
