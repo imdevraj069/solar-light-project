@@ -108,14 +108,16 @@ export function LocationsMapClient({
 
       filtered.forEach((s) => {
         const color = STATUS_COLORS[s.review_status] ?? '#f59e0b';
-        const marker = L.circleMarker([s.latitude, s.longitude], {
-          radius: 10,
-          fillColor: color,
-          color: '#ffffff',
-          weight: 2.5,
-          opacity: 1,
-          fillOpacity: 0.95,
-        }).addTo(map);
+        const pinIcon = L.divIcon({
+          className: '',
+          html: `<svg width="26" height="34" viewBox="0 0 26 34" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,0.35))">
+            <path d="M13 0C5.82 0 0 5.82 0 13C0 22.75 13 34 13 34C13 34 26 22.75 26 13C26 5.82 20.18 0 13 0Z" fill="${color}" stroke="#ffffff" stroke-width="2"/>
+            <circle cx="13" cy="13" r="4.5" fill="#ffffff"/>
+          </svg>`,
+          iconSize: [26, 34],
+          iconAnchor: [13, 34],
+        });
+        const marker = L.marker([s.latitude, s.longitude], { icon: pinIcon }).addTo(map);
 
         marker.on('click', () => {
           setSelectedSurvey(s);
