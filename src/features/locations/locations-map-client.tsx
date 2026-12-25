@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import type { Project, ProjectAgent } from '@/types/database';
 import { submitSurveyReviewAction } from '@/features/surveys/actions';
 import { createClusterAction } from '@/features/clusters/actions';
-import { pointInPolygon } from './geo-utils';
+import { pointInPolygon, convexHull, padPolygon } from './geo-utils';
 
 export interface MapSurveyItem {
   id: string;
@@ -303,34 +303,43 @@ export function LocationsMapClient({
             const avgLat = pts.reduce((a, p) => a + p.latitude, 0) / pts.length;
             const avgLng = pts.reduce((a, p) => a + p.longitude, 0) / pts.length;
             const color = cl.heatmap_color || palette[ci % palette.length];
-            const maxDistM = pts.reduce(
-              (m, p) => Math.max(m, map.distance([avgLat, avgLng], [p.latitude, p.longitude])),
-              0
-            );
-            const coverRadiusM = Math.max(180, maxDistM + 140);
-            // Soft outer wash covering 100% of member poles
-            L.circle([avgLat, avgLng], {
-              radius: coverRadiusM * 1.15,
-              stroke: false,
-              fillColor: color,
-              fillOpacity: 0.1,
-            }).addTo(map);
-            // Primary dashed boundary around all member poles
-            L.circle([avgLat, avgLng], {
-              radius: coverRadiusM,
-              color,
-              weight: 1.5,
-              dashArray: '6, 5',
-              fillColor: color,
-              fillOpacity: 0.14,
-            }).addTo(map);
+            const rawCoords: Array<[number, number]> = pts.map((p) => [p.latitude, p.longitude]);
+            if (rawCoords.length >= 3) {
+              const hull = padPolygon(convexHull(rawCoords), 1.2);
+              const outerHull = padPolygon(convexHull(rawCoords), 1.38);
+              L.polygon(outerHull, {
+                stroke: false,
+                fillColor: color,
+                fillOpacity: 0.1,
+              }).addTo(map);
+              L.polygon(hull, {
+                color,
+                weight: 2,
+                dashArray: '6, 5',
+                fillColor: color,
+                fillOpacity: 0.16,
+              }).addTo(map);
+            } else {
+              const maxDistM = pts.reduce(
+                (m, p) => Math.max(m, map.distance([avgLat, avgLng], [p.latitude, p.longitude])),
+                0
+              );
+              L.circle([avgLat, avgLng], {
+                radius: Math.max(180, maxDistM + 140),
+                color,
+                weight: 2,
+                dashArray: '6, 5',
+                fillColor: color,
+                fillOpacity: 0.16,
+              }).addTo(map);
+            }
             // Per-pole soft heat spots so density truly reflects every location
             pts.forEach((p) => {
               L.circle([p.latitude, p.longitude], {
-                radius: Math.max(60, Math.min(180, coverRadiusM * 0.18)),
+                radius: 75,
                 stroke: false,
                 fillColor: color,
-                fillOpacity: 0.25,
+                fillOpacity: 0.28,
               }).addTo(map);
             });
             // Clean floating cluster label pill

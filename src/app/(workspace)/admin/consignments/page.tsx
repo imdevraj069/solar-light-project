@@ -1,6 +1,8 @@
 import { createClient } from '@/lib/supabase/server';
 import { ConsignmentsClient } from '@/features/consignments/consignments-client';
 
+export const dynamic = 'force-dynamic';
+
 export default async function ConsignmentsPage() {
   const supabase = await createClient();
   const [
