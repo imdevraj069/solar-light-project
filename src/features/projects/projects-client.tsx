@@ -56,7 +56,11 @@ export function ProjectsClient({
     if (!url.startsWith('http')) return;
     setResolvingWh(true);
     try {
-      const res = await fetch(`/api/resolve-map-url?url=${encodeURIComponent(url)}`);
+      const res = await fetch('/api/resolve-map-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
       const d = (await res.json()) as { lat?: number; lng?: number };
       if (d.lat != null && d.lng != null) {
         setEditWhLat(String(d.lat));
