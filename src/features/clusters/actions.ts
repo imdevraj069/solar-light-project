@@ -10,6 +10,9 @@ const createClusterSchema = z.object({
   name: z.string().min(2, 'Cluster name is required'),
   code: z.string().optional(),
   survey_ids: z.array(z.string().uuid()).min(1, 'Select at least one location'),
+  drop_location_name: z.string().optional(),
+  drop_latitude: z.number().finite().nullable().optional(),
+  drop_longitude: z.number().finite().nullable().optional(),
 });
 
 export async function createClusterAction(formData: {
@@ -17,6 +20,9 @@ export async function createClusterAction(formData: {
   name: string;
   code?: string;
   survey_ids: string[];
+  drop_location_name?: string;
+  drop_latitude?: number | null;
+  drop_longitude?: number | null;
 }) {
   const session = await requireAdmin();
   const parsed = createClusterSchema.safeParse(formData);
@@ -31,6 +37,9 @@ export async function createClusterAction(formData: {
       project_id: parsed.data.project_id,
       name: parsed.data.name.trim(),
       code: parsed.data.code?.trim().toUpperCase() || null,
+      drop_location_name: parsed.data.drop_location_name?.trim() || null,
+      drop_latitude: parsed.data.drop_latitude ?? null,
+      drop_longitude: parsed.data.drop_longitude ?? null,
       status: 'draft',
       created_by: session.userId,
     })

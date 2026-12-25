@@ -10,6 +10,9 @@ const projectSchema = z.object({
   code: z.string().min(2, 'Project code is required'),
   district: z.string().optional(),
   state: z.string().optional(),
+  warehouse_name: z.string().optional(),
+  warehouse_latitude: z.number().finite().nullable().optional(),
+  warehouse_longitude: z.number().finite().nullable().optional(),
 });
 
 const villageSchema = z.object({
@@ -23,6 +26,9 @@ export async function createProjectAction(formData: {
   code: string;
   district?: string;
   state?: string;
+  warehouse_name?: string;
+  warehouse_latitude?: number | null;
+  warehouse_longitude?: number | null;
 }) {
   const session = await requireAdmin();
   const parsed = projectSchema.safeParse(formData);
@@ -38,6 +44,9 @@ export async function createProjectAction(formData: {
       code: parsed.data.code.trim().toUpperCase(),
       district: parsed.data.district?.trim() || null,
       state: parsed.data.state?.trim() || null,
+      warehouse_name: parsed.data.warehouse_name?.trim() || null,
+      warehouse_latitude: parsed.data.warehouse_latitude ?? null,
+      warehouse_longitude: parsed.data.warehouse_longitude ?? null,
       status: 'active',
     })
     .select()
