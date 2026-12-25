@@ -98,8 +98,8 @@ export function SurveysClient({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Surveys & Review</h1>
-        <p className="text-sm text-slate-400">
+        <h1 className="text-2xl font-bold text-slate-900">Surveys & Review</h1>
+        <p className="text-sm text-slate-500">
           Inspect geotagged field submissions and approve, reject, or request
           shifting.
         </p>
@@ -113,14 +113,14 @@ export function SurveysClient({
             placeholder="Search by Pole ID or site name..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 pl-9 pr-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+            className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
           />
         </div>
 
         <select
           value={projectFilter}
           onChange={(e) => setProjectFilter(e.target.value)}
-          className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
         >
           <option value="all">All Projects</option>
           {projects.map((p) => (
@@ -133,7 +133,7 @@ export function SurveysClient({
         <select
           value={agentFilter}
           onChange={(e) => setAgentFilter(e.target.value)}
-          className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
         >
           <option value="all">All Agents</option>
           {agents.map((a) => (
@@ -146,7 +146,7 @@ export function SurveysClient({
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
         >
           <option value="all">All Statuses</option>
           <option value="submitted">Submitted</option>
@@ -158,10 +158,10 @@ export function SurveysClient({
       </div>
 
       {/* Table */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900 overflow-hidden">
+      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-800 bg-slate-950/60 text-xs uppercase text-slate-400">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
               <tr>
                 <th className="px-4 py-3">Pole ID</th>
                 <th className="px-4 py-3">Project / Village</th>
@@ -171,7 +171,7 @@ export function SurveysClient({
                 <th className="px-4 py-3 text-right">Inspect</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800">
+            <tbody className="divide-y divide-slate-200">
               {filtered.length === 0 ? (
                 <tr>
                   <td
@@ -190,36 +190,36 @@ export function SurveysClient({
                   const vil = villages.find((v) => v.id === s.village_id);
                   const ag = agents.find((a) => a.id === s.agent_id);
                   return (
-                    <tr key={s.id} className="hover:bg-slate-800/30">
-                      <td className="px-4 py-3 font-medium text-white">
+                    <tr key={s.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-3 font-medium text-slate-900">
                         {s.pole_id}
                         {s.site_name && (
-                          <p className="text-xs text-slate-400 font-normal">
+                          <p className="text-xs text-slate-500 font-normal">
                             {s.site_name}
                           </p>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-slate-300">
+                      <td className="px-4 py-3 text-slate-700">
                         <p>{proj?.name ?? '—'}</p>
                         <p className="text-xs text-slate-500">
                           {vil?.name ?? '—'}
                         </p>
                       </td>
-                      <td className="px-4 py-3 text-slate-300">
+                      <td className="px-4 py-3 text-slate-700">
                         {ag?.full_name ?? 'Agent'}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-400">
+                      <td className="px-4 py-3 font-mono text-xs text-slate-500">
                         {s.latitude.toFixed(5)}, {s.longitude.toFixed(5)}
                       </td>
                       <td className="px-4 py-3">
-                        <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs text-slate-200 capitalize">
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-800 capitalize">
                           {s.review_status.replace('_', ' ')}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
                         <button
                           onClick={() => setSelectedSurvey(s)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-amber-400 hover:bg-slate-800"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-amber-400 hover:bg-slate-100"
                         >
                           <Eye className="h-3.5 w-3.5" />
                           Review
@@ -237,14 +237,14 @@ export function SurveysClient({
       {/* Review Modal */}
       {selectedSurvey && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-semibold text-white">
+              <h3 className="text-lg font-semibold text-slate-900">
                 Review Survey: {selectedSurvey.pole_id}
               </h3>
               <button
                 onClick={() => setSelectedSurvey(null)}
-                className="text-slate-400 hover:text-white"
+                className="text-slate-500 hover:text-slate-900"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -256,7 +256,7 @@ export function SurveysClient({
                 <img
                   src={`https://drive.google.com/thumbnail?id=${getDriveId(selectedSurvey)}&sz=w1200`}
                   alt={selectedSurvey.pole_id}
-                  className="w-full max-h-80 object-contain rounded-xl bg-slate-950 border border-slate-800"
+                  className="w-full max-h-80 object-contain rounded-xl bg-slate-50 border border-slate-200"
                 />
                 <a
                   href={`https://drive.google.com/file/d/${getDriveId(selectedSurvey)}/view`}
@@ -269,33 +269,33 @@ export function SurveysClient({
                 </a>
               </div>
             ) : (
-              <div className="rounded-xl border border-slate-800 bg-slate-950 p-6 text-center text-xs text-slate-500">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
                 No Google Drive photo linked yet.
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3 text-xs bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+            <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
               <div>
                 <span className="text-slate-500">Coordinates:</span>{' '}
-                <span className="text-slate-200 font-mono">
+                <span className="text-slate-800 font-mono">
                   {selectedSurvey.latitude}, {selectedSurvey.longitude}
                 </span>
               </div>
               <div>
                 <span className="text-slate-500">Wattage:</span>{' '}
-                <span className="text-slate-200">
+                <span className="text-slate-800">
                   {selectedSurvey.recommended_wattage ?? '—'}
                 </span>
               </div>
               <div>
                 <span className="text-slate-500">Shading:</span>{' '}
-                <span className="text-slate-200">
+                <span className="text-slate-800">
                   {selectedSurvey.shading_status ?? '—'}
                 </span>
               </div>
               <div>
                 <span className="text-slate-500">Remarks:</span>{' '}
-                <span className="text-slate-200">
+                <span className="text-slate-800">
                   {selectedSurvey.remarks ?? '—'}
                 </span>
               </div>
@@ -317,13 +317,13 @@ export function SurveysClient({
                 placeholder="Suggested Lat (for shifting)"
                 value={suggestedLat}
                 onChange={(e) => setSuggestedLat(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-purple-500 focus:outline-none"
+                className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-500 focus:border-purple-500 focus:outline-none"
               />
               <input
                 placeholder="Suggested Lng (for shifting)"
                 value={suggestedLng}
                 onChange={(e) => setSuggestedLng(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-purple-500 focus:outline-none"
+                className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-500 focus:border-purple-500 focus:outline-none"
               />
             </div>
 
@@ -332,7 +332,7 @@ export function SurveysClient({
               placeholder="Review notes / reason (optional for approval, recommended for rejection or shifting)..."
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+              className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
             />
 
             <div className="flex flex-wrap gap-2 justify-end">

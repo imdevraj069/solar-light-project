@@ -16,14 +16,14 @@ export default async function SettingsAuditPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Settings & Audit Logs</h1>
-        <p className="text-sm text-slate-400">
+        <h1 className="text-2xl font-bold text-slate-900">Settings & Audit Logs</h1>
+        <p className="text-sm text-slate-500">
           Administrative activity trail and system configuration.
         </p>
       </div>
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-        <div className="flex items-center gap-2 text-white font-semibold mb-4">
+      <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="flex items-center gap-2 text-slate-900 font-semibold mb-4">
           <ShieldAlert className="h-5 w-5 text-amber-400" />
           <h2>Recent Audit Events ({auditLogs.length})</h2>
         </div>
@@ -33,7 +33,7 @@ export default async function SettingsAuditPage() {
             No audit events recorded yet.
           </p>
         ) : (
-          <div className="divide-y divide-slate-800">
+          <div className="divide-y divide-slate-200">
             {auditLogs.map((log) => (
               <div
                 key={log.id}
@@ -43,7 +43,7 @@ export default async function SettingsAuditPage() {
                   <span className="font-mono font-semibold text-amber-400">
                     {log.action}
                   </span>{' '}
-                  <span className="text-slate-400">
+                  <span className="text-slate-500">
                     on {log.entity_type} ({log.entity_id ?? '—'})
                   </span>
                 </div>

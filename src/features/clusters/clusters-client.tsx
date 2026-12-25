@@ -84,17 +84,17 @@ export function ClustersClient({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Location Clusters</h1>
-        <p className="text-sm text-slate-400">
+        <h1 className="text-2xl font-bold text-slate-900">Location Clusters</h1>
+        <p className="text-sm text-slate-500">
           Group finalized (approved) survey locations into installation clusters.
         </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left: Select Approved Locations */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold text-white">
+            <h2 className="font-semibold text-slate-900">
               Approved Locations ({projectSurveys.length})
             </h2>
             <select
@@ -103,7 +103,7 @@ export function ClustersClient({
                 setProjectId(e.target.value);
                 setSelectedIds([]);
               }}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
+              className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs text-slate-900"
             >
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -119,13 +119,13 @@ export function ClustersClient({
               placeholder="Cluster Name (e.g. North Zone Batch 1)"
               value={clusterName}
               onChange={(e) => setClusterName(e.target.value)}
-              className="flex-1 min-w-[180px] rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500"
+              className="flex-1 min-w-[180px] rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500"
             />
             <input
               placeholder="Code (opt)"
               value={clusterCode}
               onChange={(e) => setClusterCode(e.target.value)}
-              className="w-28 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500"
+              className="w-28 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500"
             />
             <button
               type="submit"
@@ -152,7 +152,7 @@ export function ClustersClient({
                     className={`flex items-center justify-between rounded-lg border p-3 cursor-pointer transition ${
                       checked
                         ? 'border-amber-500/50 bg-amber-500/10'
-                        : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                        : 'border-slate-200 bg-slate-50 hover:border-slate-300'
                     }`}
                   >
                     <div className="flex items-center gap-3">
@@ -163,10 +163,10 @@ export function ClustersClient({
                         className="rounded border-slate-600"
                       />
                       <div>
-                        <p className="text-sm font-medium text-white">
+                        <p className="text-sm font-medium text-slate-900">
                           {s.pole_id}
                         </p>
-                        <p className="text-xs text-slate-400">
+                        <p className="text-xs text-slate-500">
                           {vil?.name ?? '—'} · {s.latitude.toFixed(5)},{' '}
                           {s.longitude.toFixed(5)}
                         </p>
@@ -180,8 +180,8 @@ export function ClustersClient({
         </div>
 
         {/* Right: Existing Clusters */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-4">
-          <div className="flex items-center gap-2 text-white font-semibold">
+        <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+          <div className="flex items-center gap-2 text-slate-900 font-semibold">
             <Layers className="h-5 w-5 text-amber-400" />
             <h2>Created Clusters ({clusters.length})</h2>
           </div>
@@ -200,10 +200,10 @@ export function ClustersClient({
                 return (
                   <div
                     key={c.id}
-                    className="rounded-lg border border-slate-800 bg-slate-950/70 p-4 flex items-center justify-between"
+                    className="rounded-lg border border-slate-200 bg-slate-50/70 p-4 flex items-center justify-between"
                   >
                     <div>
-                      <p className="font-medium text-sm text-white">
+                      <p className="font-medium text-sm text-slate-900">
                         {c.name}{' '}
                         {c.code && (
                           <span className="text-xs font-mono text-amber-400">
@@ -211,7 +211,7 @@ export function ClustersClient({
                           </span>
                         )}
                       </p>
-                      <p className="text-xs text-slate-400 mt-0.5">
+                      <p className="text-xs text-slate-500 mt-0.5">
                         {proj?.name ?? '—'} · {count} locations ·{' '}
                         <span className="capitalize">{c.status}</span>
                       </p>

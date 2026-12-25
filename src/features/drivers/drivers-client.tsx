@@ -289,7 +289,7 @@ export function DriversClient({
                     <td className="px-4 py-3">
                       <p className="font-medium text-slate-900">{d.full_name}</p>
                       <p className="text-xs text-slate-500">{d.email}</p>
-                      {d.phone && <p className="text-[11px] text-slate-400">{d.phone}</p>}
+                      {d.phone && <p className="text-[11px] text-slate-500">{d.phone}</p>}
                     </td>
                     <td className="px-4 py-3 text-slate-700 font-mono text-xs">
                       {d.vehicle_number ?? '—'}
@@ -334,7 +334,7 @@ export function DriversClient({
                           <span className="font-mono">
                             {d.last_latitude.toFixed(5)}, {d.last_longitude.toFixed(5)}
                           </span>
-                          <p className="text-[11px] text-slate-400">
+                          <p className="text-[11px] text-slate-500">
                             {d.last_updated_at
                               ? new Date(d.last_updated_at).toLocaleString()
                               : ''}
@@ -407,7 +407,7 @@ export function DriversClient({
               </h3>
               <button
                 onClick={() => setRouteDriver(null)}
-                className="text-slate-400 hover:text-slate-700"
+                className="text-slate-500 hover:text-slate-700"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -469,7 +469,7 @@ export function DriversClient({
                 Assigned Route Points (Origin → Checkpoints → Destination)
               </p>
               {checkpoints.filter((c) => c.driver_id === routeDriver.driver_id).length === 0 ? (
-                <p className="text-xs text-slate-400">No route points yet.</p>
+                <p className="text-xs text-slate-500">No route points yet.</p>
               ) : (
                 [...checkpoints]
                   .filter((c) => c.driver_id === routeDriver.driver_id)

@@ -431,7 +431,7 @@ export function PartnersClient({
                 {/* Assigned Project Pills with 1-click Remove */}
                 <div className="flex flex-wrap items-center gap-1.5">
                   {orgParticipantRows.length === 0 ? (
-                    <span className="text-xs text-slate-400">No projects assigned</span>
+                    <span className="text-xs text-slate-500">No projects assigned</span>
                   ) : (
                     orgParticipantRows.map((pp) => {
                       const proj = projects.find((p) => p.id === pp.project_id);
@@ -458,7 +458,7 @@ export function PartnersClient({
                 {/* Member Roster */}
                 {orgMembers.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
-                    <Users className="h-3.5 w-3.5 text-slate-400" />
+                    <Users className="h-3.5 w-3.5 text-slate-500" />
                     {orgMembers.map((m) => (
                       <span
                         key={m.id}
@@ -485,7 +485,7 @@ export function PartnersClient({
               </h3>
               <button
                 onClick={() => setManageOrg(null)}
-                className="text-slate-400 hover:text-slate-700"
+                className="text-slate-500 hover:text-slate-700"
               >
                 <X className="h-5 w-5" />
               </button>

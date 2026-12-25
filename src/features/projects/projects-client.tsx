@@ -115,8 +115,8 @@ export function ProjectsClient({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-white">Projects & Villages</h1>
-        <p className="text-sm text-slate-400">
+        <h1 className="text-2xl font-bold text-slate-900">Projects & Villages</h1>
+        <p className="text-sm text-slate-500">
           Manage solar deployment projects (e.g. Prayagraj, Aurangabad) and their
           villages.
         </p>
@@ -124,8 +124,8 @@ export function ProjectsClient({
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Projects Card */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-5">
-          <div className="flex items-center gap-2 text-white font-semibold">
+        <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-5">
+          <div className="flex items-center gap-2 text-slate-900 font-semibold">
             <Building2 className="h-5 w-5 text-amber-400" />
             <h2>Projects ({projects.length})</h2>
           </div>
@@ -136,14 +136,14 @@ export function ProjectsClient({
               placeholder="Project Name (e.g. Aurangabad)"
               value={pName}
               onChange={(e) => setPName(e.target.value)}
-              className="col-span-2 sm:col-span-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+              className="col-span-2 sm:col-span-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
             />
             <input
               required
               placeholder="Code (e.g. PRJ-AUR)"
               value={pCode}
               onChange={(e) => setPCode(e.target.value)}
-              className="col-span-2 sm:col-span-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
+              className="col-span-2 sm:col-span-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-amber-500 focus:outline-none"
             />
             <button
               type="submit"
@@ -167,11 +167,11 @@ export function ProjectsClient({
                 className={`w-full text-left rounded-lg border p-3 transition ${
                   selectedProjectId === p.id
                     ? 'border-amber-500/50 bg-amber-500/10'
-                    : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                    : 'border-slate-200 bg-slate-50 hover:border-slate-300'
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-medium text-sm text-white">
+                  <span className="font-medium text-sm text-slate-900">
                     {p.name}
                   </span>
                   <div className="flex items-center gap-2">
@@ -186,7 +186,7 @@ export function ProjectsClient({
                         setEditPName(p.name);
                         setEditPCode(p.code ?? '');
                       }}
-                      className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-amber-400"
+                      className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-amber-400"
                       title="Edit project"
                     >
                       <Pencil className="h-3.5 w-3.5" />
@@ -194,7 +194,7 @@ export function ProjectsClient({
                   </div>
                 </div>
                 {(p.district || p.state) && (
-                  <p className="text-xs text-slate-400 mt-0.5">
+                  <p className="text-xs text-slate-500 mt-0.5">
                     {[p.district, p.state].filter(Boolean).join(', ')}
                   </p>
                 )}
@@ -204,13 +204,13 @@ export function ProjectsClient({
         </div>
 
         {/* Villages Card */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-5 space-y-5">
+        <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-5">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-white font-semibold">
+            <div className="flex items-center gap-2 text-slate-900 font-semibold">
               <MapPinPlus className="h-5 w-5 text-emerald-400" />
               <h2>Villages ({filteredVillages.length})</h2>
             </div>
-            <span className="text-xs text-slate-400">
+            <span className="text-xs text-slate-500">
               {projects.find((p) => p.id === selectedProjectId)?.name ??
                 'Select a project'}
             </span>
@@ -222,13 +222,13 @@ export function ProjectsClient({
               placeholder="Village Name"
               value={vName}
               onChange={(e) => setVName(e.target.value)}
-              className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+              className="flex-1 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
             />
             <input
               placeholder="Code (opt)"
               value={vCode}
               onChange={(e) => setVCode(e.target.value)}
-              className="w-28 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
+              className="w-28 rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
             />
             <button
               type="submit"
@@ -248,11 +248,11 @@ export function ProjectsClient({
               filteredVillages.map((v) => (
                 <div
                   key={v.id}
-                  className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2.5"
+                  className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5"
                 >
-                  <span className="text-sm text-slate-200">{v.name}</span>
+                  <span className="text-sm text-slate-800">{v.name}</span>
                   {v.code && (
-                    <span className="text-xs font-mono text-slate-400">
+                    <span className="text-xs font-mono text-slate-500">
                       {v.code}
                     </span>
                   )}
@@ -265,44 +265,44 @@ export function ProjectsClient({
 
       {editingProject && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-semibold text-white">Edit Project</h3>
+              <h3 className="text-lg font-semibold text-slate-900">Edit Project</h3>
               <button
                 onClick={() => setEditingProject(null)}
-                className="text-slate-400 hover:text-white"
+                className="text-slate-500 hover:text-slate-900"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
             <form onSubmit={handleSaveProject} className="space-y-3">
               <div>
-                <label className="block text-xs text-slate-400 mb-1">
+                <label className="block text-xs text-slate-500 mb-1">
                   Project Name
                 </label>
                 <input
                   required
                   value={editPName}
                   onChange={(e) => setEditPName(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                  className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900"
                 />
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1">
+                <label className="block text-xs text-slate-500 mb-1">
                   Project Code
                 </label>
                 <input
                   required
                   value={editPCode}
                   onChange={(e) => setEditPCode(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                  className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900"
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setEditingProject(null)}
-                  className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300"
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-700"
                 >
                   Cancel
                 </button>
