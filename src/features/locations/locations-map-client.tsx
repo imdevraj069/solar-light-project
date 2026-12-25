@@ -20,10 +20,20 @@ export interface MapSurveyItem {
   survey_media?: { drive_file_id: string | null }[];
 }
 
+interface MapClusterItem {
+  id: string;
+  name: string;
+  drop_location_name?: string | null;
+  drop_latitude?: number | null;
+  drop_longitude?: number | null;
+}
+
 interface LocationsMapClientProps {
   surveys: MapSurveyItem[];
   projects: Pick<Project, 'id' | 'name'>[];
   assignments: ProjectAgent[];
+  clusters?: MapClusterItem[];
+  clusterLocations?: Array<{ cluster_id: string; survey_id: string }>;
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -38,6 +48,8 @@ export function LocationsMapClient({
   surveys,
   projects,
   assignments,
+  clusters = [],
+  clusterLocations = [],
 }: LocationsMapClientProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<import('leaflet').Map | null>(null);
@@ -55,6 +67,7 @@ export function LocationsMapClient({
   const [savingShift, setSavingShift] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [showHeatmap, setShowHeatmap] = useState(false);
 
   const filtered = useMemo(() => {
     return surveys.filter((s) => {
@@ -215,6 +228,42 @@ export function LocationsMapClient({
         });
       }
 
+      if (showHeatmap && clusters.length > 0) {
+        const palette = ['#8b5cf6', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#ef4444'];
+        clusters.forEach((cl, ci) => {
+          const memberIds = new Set(
+            clusterLocations.filter((l) => l.cluster_id === cl.id).map((l) => l.survey_id)
+          );
+          const pts = filtered.filter((s) => memberIds.has(s.id));
+          if (pts.length > 0) {
+            const avgLat = pts.reduce((a, p) => a + p.latitude, 0) / pts.length;
+            const avgLng = pts.reduce((a, p) => a + p.longitude, 0) / pts.length;
+            const color = palette[ci % palette.length];
+            const radiusM = Math.max(250, Math.min(2000, pts.length * 45));
+            L.circle([avgLat, avgLng], {
+              radius: radiusM,
+              color,
+              weight: 1.5,
+              fillColor: color,
+              fillOpacity: 0.22,
+            })
+              .addTo(map)
+              .bindTooltip(`${cl.name} · ${pts.length} pole(s)`);
+          }
+          if (cl.drop_latitude != null && cl.drop_longitude != null) {
+            L.circleMarker([cl.drop_latitude, cl.drop_longitude], {
+              radius: 9,
+              fillColor: '#4f46e5',
+              color: '#ffffff',
+              weight: 2.5,
+              fillOpacity: 0.95,
+            })
+              .addTo(map)
+              .bindPopup(`Drop Location: ${cl.drop_location_name || cl.name}`);
+          }
+        });
+      }
+
       if (bounds.length > 1 && !selectMode) {
         map.fitBounds(bounds, { padding: [40, 40] });
       }
@@ -229,7 +278,7 @@ export function LocationsMapClient({
         mapInstanceRef.current = null;
       }
     };
-  }, [filtered, satellite, shiftingMode, suggestedCoords, selectMode, selectedIds]);
+  }, [filtered, satellite, shiftingMode, suggestedCoords, selectMode, selectedIds, showHeatmap, clusters, clusterLocations]);
 
   async function handleSaveShifting() {
     if (!selectedSurvey || !suggestedCoords) {
@@ -313,6 +362,17 @@ export function LocationsMapClient({
             }`}
           >
             {selectMode ? 'Exit Select Mode' : 'Drag to Select'}
+          </button>
+
+          <button
+            onClick={() => setShowHeatmap((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition ${
+              showHeatmap
+                ? 'border-purple-600 bg-purple-600 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            {showHeatmap ? 'Hide Heatmap' : 'Cluster Heatmap'}
           </button>
         </div>
       </div>
