@@ -82,6 +82,7 @@ export function PublicTrackMap({
   const leafletMapRef = useRef<import('leaflet').Map | null>(null);
   const viewRef = useRef<{ center: [number, number]; zoom: number } | null>(null);
   const didInitialFitRef = useRef(false);
+  const osrmCacheRef = useRef<Map<string, [number, number][]>>(new Map());
 
   useEffect(() => {
     if (isCompleted) return;
@@ -302,13 +303,43 @@ export function PublicTrackMap({
       const forkCp = commonCps.filter((c) => !c.is_destination).slice(-1)[0] ?? null;
       const destCp = commonCps.find((c) => c.is_destination) ?? null;
 
+      const drawRoadPolyline = (
+        coords: [number, number][],
+        opts: import('leaflet').PolylineOptions
+      ) => {
+        if (coords.length < 2) return;
+        const key = coords.map(([la, ln]) => `${la.toFixed(4)},${ln.toFixed(4)}`).join(';');
+        const cached = osrmCacheRef.current.get(key);
+        if (cached) {
+          L.polyline(cached, opts).addTo(map);
+          return;
+        }
+        // Draw immediately as placeholder, then snap to real road via OSRM
+        const line = L.polyline(coords, opts).addTo(map);
+        const query = coords.map(([la, ln]) => `${ln},${la}`).join(';');
+        fetch(`https://router.project-osrm.org/route/v1/driving/${query}?overview=full&geometries=geojson`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data: { routes?: Array<{ geometry?: { coordinates?: [number, number][] } }> } | null) => {
+            const road = data?.routes?.[0]?.geometry?.coordinates?.map(
+              ([ln, la]) => [la, ln] as [number, number]
+            );
+            if (road && road.length > 1) {
+              osrmCacheRef.current.set(key, road);
+              if (!cancelled && leafletMapRef.current === map) {
+                line.setLatLngs(road);
+              }
+            }
+          })
+          .catch(() => {});
+      };
+
       // Common leg segments (covered = green, remaining = blue)
       const commonNoDest = commonCps.filter((c) => !c.is_destination);
       for (let i = 0; i < commonNoDest.length - 1; i++) {
         const a = commonNoDest[i];
         const b = commonNoDest[i + 1];
         const covered = a.is_crossed && b.is_crossed;
-        L.polyline(
+        drawRoadPolyline(
           [
             [a.latitude, a.longitude],
             [b.latitude, b.longitude],
@@ -318,7 +349,7 @@ export function PublicTrackMap({
             weight: covered ? 4 : 3.5,
             opacity: 0.9,
           }
-        ).addTo(map);
+        );
       }
 
       // Branch legs (Route A, Route B, ...)
@@ -334,25 +365,23 @@ export function PublicTrackMap({
           ...bPts.map((c) => [c.latitude, c.longitude] as [number, number]),
           ...(destCp ? ([[destCp.latitude, destCp.longitude]] as [number, number][]) : []),
         ];
-        if (coords.length > 1) {
-          L.polyline(coords, {
-            color,
-            weight: isChosen ? 4 : 3,
-            dashArray: dash,
-            opacity: isSkipped ? 0.5 : 0.9,
-          }).addTo(map);
-        }
+        drawRoadPolyline(coords, {
+          color,
+          weight: isChosen ? 4 : 3,
+          dashArray: dash,
+          opacity: isSkipped ? 0.5 : 0.9,
+        });
       });
 
       // If no branch groups exist, connect last common checkpoint directly to destination
       if (branchGroups.length === 0 && forkCp && destCp) {
-        L.polyline(
+        drawRoadPolyline(
           [
             [forkCp.latitude, forkCp.longitude],
             [destCp.latitude, destCp.longitude],
           ],
           { color: destCp.is_crossed ? '#10b981' : '#2563eb', weight: 3.5, opacity: 0.9 }
-        ).addTo(map);
+        );
       }
 
       checkpoints.forEach((cp, idx) => {
