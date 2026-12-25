@@ -290,51 +290,147 @@ export function PublicTrackMap({
 
       const boundsPoints: [number, number][] = [];
 
+      const curZoom = map.getZoom();
+      const iconPx = curZoom < 8 ? 24 : curZoom <= 12 ? 32 : 40;
+
+      // Color-coded route polylines: Green (covered), Blue (to-cover / chosen), Yellow (undecided branch), Grey (skipped)
+      const commonCps = checkpoints.filter((c) => !c.branch_group);
+      const branchGroups = Array.from(
+        new Set(checkpoints.map((c) => c.branch_group).filter(Boolean))
+      ) as string[];
+      const decidedBranch = checkpoints.find((c) => c.branch_group && c.is_crossed)?.branch_group ?? null;
+      const forkCp = commonCps.filter((c) => !c.is_destination).slice(-1)[0] ?? null;
+      const destCp = commonCps.find((c) => c.is_destination) ?? null;
+
+      // Common leg segments (covered = green, remaining = blue)
+      const commonNoDest = commonCps.filter((c) => !c.is_destination);
+      for (let i = 0; i < commonNoDest.length - 1; i++) {
+        const a = commonNoDest[i];
+        const b = commonNoDest[i + 1];
+        const covered = a.is_crossed && b.is_crossed;
+        L.polyline(
+          [
+            [a.latitude, a.longitude],
+            [b.latitude, b.longitude],
+          ],
+          {
+            color: covered ? '#10b981' : '#2563eb',
+            weight: covered ? 4 : 3.5,
+            opacity: 0.9,
+          }
+        ).addTo(map);
+      }
+
+      // Branch legs (Route A, Route B, ...)
+      branchGroups.forEach((bg) => {
+        const bPts = checkpoints.filter((c) => c.branch_group === bg);
+        if (bPts.length === 0) return;
+        const isSkipped = bPts.every((c) => c.is_skipped);
+        const isChosen = decidedBranch === bg;
+        const color = isSkipped ? '#94a3b8' : isChosen ? '#2563eb' : '#eab308';
+        const dash = isChosen ? undefined : '8, 7';
+        const coords: [number, number][] = [
+          ...(forkCp ? ([[forkCp.latitude, forkCp.longitude]] as [number, number][]) : []),
+          ...bPts.map((c) => [c.latitude, c.longitude] as [number, number]),
+          ...(destCp ? ([[destCp.latitude, destCp.longitude]] as [number, number][]) : []),
+        ];
+        if (coords.length > 1) {
+          L.polyline(coords, {
+            color,
+            weight: isChosen ? 4 : 3,
+            dashArray: dash,
+            opacity: isSkipped ? 0.5 : 0.9,
+          }).addTo(map);
+        }
+      });
+
+      // If no branch groups exist, connect last common checkpoint directly to destination
+      if (branchGroups.length === 0 && forkCp && destCp) {
+        L.polyline(
+          [
+            [forkCp.latitude, forkCp.longitude],
+            [destCp.latitude, destCp.longitude],
+          ],
+          { color: destCp.is_crossed ? '#10b981' : '#2563eb', weight: 3.5, opacity: 0.9 }
+        ).addTo(map);
+      }
+
       checkpoints.forEach((cp, idx) => {
         const isOrigin = cp.is_origin ?? idx === 0;
         const isDest = cp.is_destination;
-        const fillColor = isOrigin
-          ? '#ef4444' // Red: Initial / Origin
-          : isDest
-          ? '#10b981' // Green: Final / Destination
-          : '#64748b'; // Grey: Intermediate Checkpoints
-
         boundsPoints.push([cp.latitude, cp.longitude]);
+
+        if (isDest) {
+          const whIcon = L.divIcon({
+            className: '',
+            html: `<div style="width:${iconPx}px;height:${iconPx}px;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#ffffff;border:2px solid #ffffff;border-radius:8px;box-shadow:0 3px 8px rgba(15,23,42,0.4);">
+              <svg width="${Math.round(iconPx * 0.62)}" height="${Math.round(iconPx * 0.62)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35A2 2 0 0 1 3.26 6.5l8-3.2a2 2 0 0 1 1.48 0l8 3.2A2 2 0 0 1 22 8.35Z"/><path d="M6 18h12"/><path d="M6 14h12"/></svg>
+            </div>`,
+            iconSize: [iconPx, iconPx],
+            iconAnchor: [iconPx / 2, iconPx / 2],
+          });
+          L.marker([cp.latitude, cp.longitude], { icon: whIcon })
+            .addTo(map)
+            .bindPopup(`${cp.name} (Warehouse / Destination)`);
+          return;
+        }
+
+        const fillColor = cp.is_skipped
+          ? '#94a3b8'
+          : isOrigin
+          ? '#ef4444'
+          : cp.is_crossed
+          ? '#10b981'
+          : cp.branch_group
+          ? '#eab308'
+          : '#2563eb';
+
         L.circleMarker([cp.latitude, cp.longitude], {
-          radius: isOrigin || isDest ? 10 : 7,
+          radius: isOrigin ? 9 : 6.5,
           fillColor,
           color: '#ffffff',
           weight: 2,
-          fillOpacity: 0.95,
+          fillOpacity: cp.is_skipped ? 0.55 : 0.95,
         })
           .addTo(map)
           .bindPopup(
-            `${cp.name} (${isOrigin ? 'Origin' : isDest ? 'Destination' : cp.is_crossed ? 'Crossed' : 'Checkpoint'})`
+            `${cp.name} (${
+              cp.is_skipped
+                ? 'Skipped'
+                : isOrigin
+                ? 'Origin'
+                : cp.is_crossed
+                ? 'Crossed'
+                : cp.branch_group
+                ? `Route ${cp.branch_group}`
+                : 'Checkpoint'
+            })`
           );
       });
 
       if (history.length > 1) {
         const path = history.map((h) => [h.lat, h.lng] as [number, number]);
-        L.polyline(path, { color: '#eab308', weight: 3, opacity: 0.85 }).addTo(map);
+        L.polyline(path, { color: '#10b981', weight: 4, opacity: 0.95 }).addTo(map);
       }
 
       if (livePos) {
         boundsPoints.push([livePos.lat, livePos.lng]);
-        const blinkingIcon = L.divIcon({
+        const truckIcon = L.divIcon({
           className: '',
-          html: `<div style="position:relative;width:22px;height:22px;display:flex;align-items:center;justify-content:center;">
-            <span class="animate-ping" style="position:absolute;inset:0;border-radius:9999px;background:#facc15;opacity:0.75;"></span>
-            <span style="position:relative;width:12px;height:12px;border-radius:9999px;background:#eab308;border:2px solid #ffffff;box-shadow:0 0 6px rgba(0,0,0,0.4);"></span>
+          html: `<div style="position:relative;width:${iconPx}px;height:${iconPx}px;display:flex;align-items:center;justify-content:center;">
+            <span class="animate-ping" style="position:absolute;inset:-3px;border-radius:9999px;background:#10b981;opacity:0.45;"></span>
+            <div style="position:relative;width:${iconPx}px;height:${iconPx}px;display:flex;align-items:center;justify-content:center;background:#f59e0b;color:#0f172a;border:2px solid #ffffff;border-radius:9999px;box-shadow:0 3px 8px rgba(15,23,42,0.45);">
+              <svg width="${Math.round(iconPx * 0.62)}" height="${Math.round(iconPx * 0.62)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>
+            </div>
           </div>`,
-          iconSize: [22, 22],
-          iconAnchor: [11, 11],
+          iconSize: [iconPx, iconPx],
+          iconAnchor: [iconPx / 2, iconPx / 2],
         });
-        L.marker([livePos.lat, livePos.lng], { icon: blinkingIcon })
+        L.marker([livePos.lat, livePos.lng], { icon: truckIcon })
           .addTo(map)
           .bindPopup(
             `${vehicleNumber ?? 'Live Truck'} · ${livePos.lat.toFixed(5)}, ${livePos.lng.toFixed(5)}`
-          )
-          .openPopup();
+          );
       }
 
       if (boundsPoints.length > 1 && !didInitialFitRef.current) {
