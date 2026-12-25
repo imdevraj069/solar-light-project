@@ -399,8 +399,14 @@ export function DriversClient({
       </div>
 
       {routeDriver && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl">
+        <div
+          onClick={() => setRouteDriver(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl"
+          >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-semibold text-slate-900">
                 Add Route Point: {routeDriver.full_name}
@@ -429,12 +435,36 @@ export function DriversClient({
                 onChange={(e) => setCpName(e.target.value)}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               />
-              <input
-                placeholder="Paste Google Maps URL (auto-extracts coords)"
-                value={gmapUrl}
-                onChange={(e) => parseGmapUrl(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
-              />
+              <div className="flex gap-2">
+                <input
+                  placeholder="Paste Google Maps URL (auto-extracts coords)"
+                  value={gmapUrl}
+                  onChange={(e) => parseGmapUrl(e.target.value)}
+                  className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!navigator.geolocation) {
+                      toast.error('Geolocation not supported in this browser');
+                      return;
+                    }
+                    navigator.geolocation.getCurrentPosition(
+                      (pos) => {
+                        setCpLat(pos.coords.latitude.toFixed(6));
+                        setCpLng(pos.coords.longitude.toFixed(6));
+                        if (!cpName.trim()) setCpName('Current Location');
+                        toast.success('Current location filled');
+                      },
+                      (err) => toast.error(`Location error: ${err.message}`),
+                      { enableHighAccuracy: true, timeout: 10000 }
+                    );
+                  }}
+                  className="shrink-0 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 px-2.5 py-2 text-xs font-medium text-amber-800 whitespace-nowrap"
+                >
+                  Use My Location
+                </button>
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <input
                   placeholder="Latitude (auto-filled from URL)"

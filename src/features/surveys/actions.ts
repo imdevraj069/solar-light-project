@@ -75,3 +75,59 @@ export async function deleteSurveyAction(surveyId: string) {
   revalidatePath('/admin');
   return { success: true };
 }
+
+const updateSurveySchema = z.object({
+  survey_id: z.string().uuid(),
+  pole_id: z.string().min(1),
+  site_name: z.string().optional(),
+  latitude: z.number().finite(),
+  longitude: z.number().finite(),
+  recommended_wattage: z.string().optional(),
+  shading_status: z.string().optional(),
+  remarks: z.string().optional(),
+});
+
+export async function updateSurveyDetailsAction(formData: {
+  survey_id: string;
+  pole_id: string;
+  site_name?: string;
+  latitude: number;
+  longitude: number;
+  recommended_wattage?: string;
+  shading_status?: string;
+  remarks?: string;
+}) {
+  const session = await requireAdmin();
+  const parsed = updateSurveySchema.safeParse(formData);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? 'Invalid survey data' };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from('surveys')
+    .update({
+      pole_id: parsed.data.pole_id.trim(),
+      site_name: parsed.data.site_name?.trim() || null,
+      latitude: parsed.data.latitude,
+      longitude: parsed.data.longitude,
+      recommended_wattage: parsed.data.recommended_wattage?.trim() || null,
+      shading_status: parsed.data.shading_status?.trim() || null,
+      remarks: parsed.data.remarks?.trim() || null,
+    })
+    .eq('id', parsed.data.survey_id);
+
+  if (error) return { error: error.message };
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'UPDATE_SURVEY_DETAILS',
+    entity_type: 'survey',
+    entity_id: parsed.data.survey_id,
+  });
+
+  revalidatePath('/admin/surveys');
+  revalidatePath('/admin/locations');
+  revalidatePath('/admin');
+  return { success: true };
+}
