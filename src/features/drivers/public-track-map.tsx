@@ -76,6 +76,7 @@ export function PublicTrackMap({
   const [tripStatus, setTripStatus] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [lastPingAt, setLastPingAt] = useState<number | null>(null);
+  const [sideTab, setSideTab] = useState<'checkpoints' | 'coords'>('checkpoints');
   const seededServerRef = useRef(false);
   const isCompleted = tripStatus === 'completed';
   const mapRef = useRef<HTMLDivElement | null>(null);
@@ -486,199 +487,267 @@ export function PublicTrackMap({
     setHistory([]);
   };
 
-  return (
-    <div className="min-h-screen bg-slate-50 p-4 sm:p-6">
-      <div className="max-w-7xl mx-auto space-y-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
-              <Truck className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-bold text-slate-900">
-                  {isCompleted ? 'Trip Completed' : 'Live Truck Stream'} {vehicleNumber ? `· ${vehicleNumber}` : ''}
-                </h1>
-                {(() => {
-                  if (isCompleted) {
-                    return (
-                      <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
-                        ✓ Trip Ended
-                      </span>
-                    );
-                  }
-                  const refMs = lastPingAt ?? (livePos ? new Date(livePos.timestamp).getTime() : null);
-                  const ageSec = refMs !== null ? Math.max(0, Math.round((nowMs - refMs) / 1000)) : null;
-                  const speedKmh = livePos?.speedMps != null ? livePos.speedMps * 3.6 : 0;
-                  const isMoving = speedKmh > 2;
-                  return (
-                    <>
-                      {ageSec === null ? (
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
-                          Waiting
-                        </span>
-                      ) : ageSec < 30 ? (
-                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
-                          ● Tracking Live ({ageSec}s ago)
-                        </span>
-                      ) : ageSec <= 120 ? (
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800">
-                          ● Delayed ({ageSec}s ago)
-                        </span>
-                      ) : (
-                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
-                          ● Offline ({Math.round(ageSec / 60)}m ago)
-                        </span>
-                      )}
-                      {ageSec !== null && ageSec <= 120 && (
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                            isMoving
-                              ? 'bg-blue-100 text-blue-800'
-                              : 'bg-amber-50 text-amber-800 border border-amber-200'
-                          }`}
-                        >
-                          {isMoving ? `Moving (${speedKmh.toFixed(1)} km/h)` : 'Halted'}
-                        </span>
-                      )}
-                    </>
-                  );
-                })()}
-              </div>
-              <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
-                {isCompleted ? (
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                ) : (
-                  <Radio className="h-3.5 w-3.5 text-amber-500 animate-pulse" />
-                )}
-                {livePos
-                  ? `${livePos.lat.toFixed(5)}, ${livePos.lng.toFixed(5)} · Speed: ${
-                      livePos.speedMps != null ? (livePos.speedMps * 3.6).toFixed(1) : '0.0'
-                    } km/h · Accuracy: ±${
-                      livePos.accuracyMeters != null ? Math.round(livePos.accuracyMeters) : '—'
-                    }m · Distance: ${calcDistanceKm(history).toFixed(2)} km`
-                  : isCompleted
-                  ? 'Trip has ended. No live GPS stream.'
-                  : 'Listening for live GPS stream...'}
-              </p>
-            </div>
-          </div>
+  const activeCps = checkpoints.filter((c) => !c.is_skipped);
+  const crossedCount = activeCps.filter((c) => c.is_crossed).length;
+  const pctDone = activeCps.length > 0 ? Math.round((crossedCount / activeCps.length) * 100) : 0;
+  const refMs = lastPingAt ?? (livePos ? new Date(livePos.timestamp).getTime() : null);
+  const ageSec = refMs !== null ? Math.max(0, Math.round((nowMs - refMs) / 1000)) : null;
+  const speedKmh = livePos?.speedMps != null ? livePos.speedMps * 3.6 : 0;
+  const isMoving = speedKmh > 2;
 
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-red-500" /> Origin</span>
-            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-slate-500" /> Checkpoint</span>
-            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Destination</span>
-            <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-yellow-400 animate-pulse" /> Live GPS</span>
-            {livePos && (
-              <a
-                href={`https://www.google.com/maps?q=${livePos.lat},${livePos.lng}`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold px-3 py-2 text-xs"
-              >
-                Open in Google Maps
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            )}
+  const fitRoute = () => {
+    const map = leafletMapRef.current;
+    if (!map) return;
+    const pts: [number, number][] = checkpoints.map((c) => [c.latitude, c.longitude]);
+    if (livePos) pts.push([livePos.lat, livePos.lng]);
+    if (pts.length > 1) map.fitBounds(pts, { padding: [40, 40], maxZoom: 15 });
+  };
+
+  const centerOnTruck = () => {
+    const map = leafletMapRef.current;
+    if (!map || !livePos) return;
+    map.setView([livePos.lat, livePos.lng], Math.max(map.getZoom(), 14));
+  };
+
+  return (
+    <div className="h-screen w-screen overflow-hidden flex flex-col lg:flex-row bg-slate-50 text-slate-900">
+      {/* Left Sidebar: Solar Operations Portal */}
+      <aside className="w-full lg:w-[340px] shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col max-h-[42vh] lg:max-h-screen">
+        <div className="p-4 border-b border-slate-200 flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-amber-400 shrink-0">
+            <Truck className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-sm font-bold text-slate-900 leading-tight">Solar Operations Portal</h1>
+            <p className="text-[11px] text-slate-500 truncate">
+              {isCompleted ? 'Trip Completed' : 'Live Truck Stream'} · {vehicleNumber ?? 'Vehicle'}
+            </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          <div className="lg:col-span-2 space-y-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
-              <div ref={mapRef} className="h-[460px] w-full rounded-lg z-0" />
-            </div>
+        {/* Sidebar Tabs */}
+        <div className="grid grid-cols-2 border-b border-slate-200 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => setSideTab('checkpoints')}
+            className={`py-2.5 border-b-2 transition ${
+              sideTab === 'checkpoints'
+                ? 'border-amber-500 text-slate-900 bg-amber-50/40'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Checkpoints ({crossedCount}/{activeCps.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSideTab('coords')}
+            className={`py-2.5 border-b-2 transition ${
+              sideTab === 'coords'
+                ? 'border-amber-500 text-slate-900 bg-amber-50/40'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Coordinates ({history.length})
+          </button>
+        </div>
 
-            {checkpoints.length > 0 && (
-              <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Route Checkpoints ({checkpoints.filter((c) => !c.is_skipped && c.is_crossed).length} / {checkpoints.filter((c) => !c.is_skipped).length} Crossed)
-                </h2>
-                <div className="divide-y divide-slate-100">
-                  {checkpoints.map((cp, idx) => (
-                    <div
-                      key={cp.id}
-                      className={`py-2.5 flex items-center justify-between text-xs ${
-                        cp.is_skipped ? 'opacity-50' : ''
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        {cp.is_crossed ? (
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                        ) : (
-                          <Clock className="h-4 w-4 text-slate-400" />
-                        )}
-                        <span className={`font-medium ${cp.is_skipped ? 'line-through text-slate-500' : 'text-slate-900'}`}>
-                          {cp.name}{' '}
-                          {(cp.is_origin ?? idx === 0)
-                            ? '(Origin)'
-                            : cp.is_destination
-                            ? '(Destination)'
-                            : ''}
+        {/* Scrollable Tab Body */}
+        <div className="flex-1 overflow-y-auto p-4">
+          {sideTab === 'checkpoints' ? (
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-slate-700">
+                    {crossedCount} of {activeCps.length} checkpoints completed
+                  </span>
+                  <span className="font-bold text-emerald-700">{pctDone}%</span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-500 rounded-full transition-all"
+                    style={{ width: `${pctDone}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-0">
+                {checkpoints.map((cp, idx) => (
+                  <div
+                    key={cp.id}
+                    className={`relative flex items-start gap-3 pb-4 ${cp.is_skipped ? 'opacity-45' : ''}`}
+                  >
+                    {idx < checkpoints.length - 1 && (
+                      <span className="absolute left-[9px] top-5 bottom-0 w-px border-l border-dashed border-slate-300" />
+                    )}
+                    {cp.is_crossed ? (
+                      <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 bg-white relative z-10" />
+                    ) : (
+                      <span className="h-5 w-5 rounded-full border-2 border-slate-300 bg-white shrink-0 relative z-10" />
+                    )}
+                    <div className="min-w-0 flex-1 -mt-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className={`text-xs font-semibold ${cp.is_skipped ? 'line-through text-slate-500' : 'text-slate-900'}`}>
+                          {cp.name}
                         </span>
+                        {(cp.is_origin ?? idx === 0) && (
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">Origin</span>
+                        )}
+                        {cp.is_destination && (
+                          <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-white">Warehouse</span>
+                        )}
                         {cp.branch_group && (
                           <span className="rounded bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
                             Route {cp.branch_group}
                           </span>
                         )}
                       </div>
-                      <span className="text-slate-500">
+                      <p className="text-[11px] text-slate-500">
                         {cp.is_skipped
                           ? 'Skipped'
                           : cp.is_crossed && cp.crossed_at
                           ? `Crossed at ${new Date(cp.crossed_at).toLocaleTimeString()}`
                           : 'Pending'}
-                      </span>
+                      </p>
                     </div>
-                  ))}
-                </div>
+                  </div>
+                ))}
               </div>
-            )}
-          </div>
-
-          {/* Browser-Stored Coordinate History Sidebar */}
-          <aside className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col max-h-[600px]">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2">
-                <MapPin className="h-4 w-4 text-amber-500" />
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Stored Coordinates ({history.length})
-                </h2>
-              </div>
-              {history.length > 0 && (
-                <button
-                  type="button"
-                  onClick={clearStoredHistory}
-                  className="inline-flex items-center gap-1 text-[11px] text-rose-600 hover:underline"
-                >
-                  <Trash2 className="h-3 w-3" /> Clear
-                </button>
-              )}
             </div>
-            <div className="mt-3 flex-1 overflow-y-auto divide-y divide-slate-100 text-xs">
+          ) : (
+            <div className="divide-y divide-slate-100 text-xs">
               {history.length === 0 ? (
-                <p className="text-slate-500 py-6 text-center">
-                  No coordinates received in this browser yet.
-                </p>
+                <p className="text-slate-500 py-8 text-center">No coordinates received in this browser yet.</p>
               ) : (
                 [...history].reverse().map((pt, idx) => (
                   <div key={`${pt.timestamp}-${idx}`} className="py-2 space-y-0.5">
                     <div className="flex items-center justify-between font-mono text-slate-900 font-semibold">
-                      <span>
-                        {pt.lat.toFixed(6)}, {pt.lng.toFixed(6)}
-                      </span>
-                      <span className="text-[10px] font-sans rounded bg-amber-50 text-amber-800 px-1.5 py-0.5">
-                        {pt.source}
-                      </span>
+                      <span>{pt.lat.toFixed(6)}, {pt.lng.toFixed(6)}</span>
+                      <span className="text-[10px] font-sans rounded bg-amber-50 text-amber-800 px-1.5 py-0.5">{pt.source}</span>
                     </div>
-                    <div className="text-[11px] text-slate-500">
-                      {new Date(pt.timestamp).toLocaleString()}
-                    </div>
+                    <div className="text-[11px] text-slate-500">{new Date(pt.timestamp).toLocaleString()}</div>
                   </div>
                 ))
               )}
             </div>
-          </aside>
+          )}
+        </div>
+
+        {/* Bottom Last Ping Footer */}
+        <div className="p-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-2 text-[11px]">
+          <div className="min-w-0">
+            <p className="font-semibold text-slate-700">Last Ping</p>
+            <p className="font-mono text-slate-500 truncate">
+              {livePos ? `${livePos.lat.toFixed(5)}, ${livePos.lng.toFixed(5)}` : 'Waiting...'}
+            </p>
+          </div>
+          {history.length > 0 && (
+            <button
+              type="button"
+              onClick={clearStoredHistory}
+              className="shrink-0 inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white hover:bg-rose-50 hover:text-rose-600 px-2.5 py-1 text-[11px] font-medium text-slate-700"
+            >
+              <Trash2 className="h-3 w-3" /> Clear Logs
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {/* Right Full-Height Map Pane */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        {/* Top Telemetry Bar */}
+        <header className="bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-100 text-amber-700 shrink-0">
+              <Truck className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-slate-900 text-sm">{vehicleNumber ?? 'Live Truck'}</span>
+                {isCompleted ? (
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+                    ✓ Trip Ended
+                  </span>
+                ) : ageSec === null ? (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                    Waiting
+                  </span>
+                ) : ageSec < 30 ? (
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+                    ● Live ({ageSec}s ago)
+                  </span>
+                ) : ageSec <= 120 ? (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800">
+                    ● Delayed ({ageSec}s ago)
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
+                    ● Offline ({Math.round(ageSec / 60)}m ago)
+                  </span>
+                )}
+                {!isCompleted && ageSec !== null && ageSec <= 120 && (
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${isMoving ? 'bg-blue-100 text-blue-800' : 'bg-amber-50 text-amber-800 border border-amber-200'}`}>
+                    {isMoving ? `Moving (${speedKmh.toFixed(1)} km/h)` : 'Halted'}
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                {livePos
+                  ? `Speed: ${speedKmh.toFixed(1)} km/h · Distance: ${calcDistanceKm(history).toFixed(2)} km · Accuracy: ±${livePos.accuracyMeters != null ? Math.round(livePos.accuracyMeters) : '—'}m`
+                  : 'Listening for live GPS stream...'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {livePos && (
+              <a
+                href={`https://www.google.com/maps?q=${livePos.lat},${livePos.lng}`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-semibold px-3 py-1.5"
+              >
+                Open in Google Maps <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={fitRoute}
+              className="rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 font-medium text-slate-700"
+            >
+              Fit Route
+            </button>
+            <button
+              type="button"
+              onClick={centerOnTruck}
+              className="rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 font-medium text-slate-700"
+            >
+              Center on Truck
+            </button>
+          </div>
+        </header>
+
+        {/* Full-Bleed Map Area */}
+        <div className="relative flex-1 min-h-[360px]">
+          <div ref={mapRef} className="absolute inset-0 h-full w-full z-0" />
+
+          {/* Floating Bottom Telemetry Pill */}
+          {livePos && (
+            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-[400] rounded-xl border border-slate-200 bg-white/95 backdrop-blur px-4 py-2 shadow-lg flex items-center gap-2.5 text-xs">
+              {isCompleted ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+              ) : (
+                <Radio className="h-4 w-4 text-emerald-600 animate-pulse shrink-0" />
+              )}
+              <div>
+                <p className="font-semibold text-slate-900 leading-tight">
+                  {isCompleted ? 'Trip Completed' : 'Live Telemetry'}
+                </p>
+                <p className="font-mono text-[11px] text-slate-500">
+                  {livePos.lat.toFixed(6)}, {livePos.lng.toFixed(6)} · {speedKmh.toFixed(1)} km/h
+                </p>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
