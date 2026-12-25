@@ -6,40 +6,6 @@ export const dynamic = 'force-dynamic';
 
 const MAX_BYTES = 10 * 1024 * 1024; // 10 MB
 
-async function getDriveAccessToken(): Promise<string> {
-  const clientId = process.env.GOOGLE_DRIVE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_DRIVE_CLIENT_SECRET;
-  const refreshToken = process.env.GOOGLE_DRIVE_REFRESH_TOKEN;
-
-  if (!clientId || !clientSecret || !refreshToken) {
-    throw new Error(
-      'Missing Google Drive OAuth env vars (GOOGLE_DRIVE_CLIENT_ID, GOOGLE_DRIVE_CLIENT_SECRET, GOOGLE_DRIVE_REFRESH_TOKEN)'
-    );
-  }
-
-  const res = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: refreshToken,
-      grant_type: 'refresh_token',
-    }),
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Google OAuth token refresh failed: ${errText}`);
-  }
-
-  const data = (await res.json()) as { access_token?: string };
-  if (!data.access_token) {
-    throw new Error('Google OAuth response did not include access_token');
-  }
-  return data.access_token;
-}
-
 export async function POST(req: Request) {
   try {
     const session = await requireAdmin();
@@ -60,66 +26,80 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Image must be 10 MB or smaller' }, { status: 400 });
     }
 
-    const accessToken = await getDriveAccessToken();
-    const folderId = process.env.GOOGLE_DRIVE_FOLDER_ID;
+    const supabase = await createClient();
     const ext = file.name.includes('.') ? file.name.split('.').pop() : 'jpg';
-    const metadata: Record<string, unknown> = {
-      name: `survey_${surveyId}_${Date.now()}.${ext}`,
-    };
-    if (folderId) {
-      metadata.parents = [folderId];
-    }
-
-    const boundary = `survey_upload_${Date.now()}`;
+    const fileName = `survey_${surveyId}_${Date.now()}.${ext}`;
+    const mimeType = file.type || 'image/jpeg';
     const fileBuf = Buffer.from(await file.arrayBuffer());
-    const metaPart = Buffer.from(
-      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(
-        metadata
-      )}\r\n--${boundary}\r\nContent-Type: ${file.type || 'image/jpeg'}\r\n\r\n`
-    );
-    const endPart = Buffer.from(`\r\n--${boundary}--`);
-    const multipartBody = Buffer.concat([metaPart, fileBuf, endPart]);
 
-    const uploadRes = await fetch(
-      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
+    // 1. Create Google Drive resumable upload session via existing Supabase Edge Function
+    const { data: sessionData, error: sessionErr } = await supabase.functions.invoke(
+      'create-upload-session',
       {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': `multipart/related; boundary=${boundary}`,
+        body: {
+          entityType: 'survey',
+          entityId: surveyId,
+          fileName,
+          mimeType,
+          fileSize: fileBuf.length,
         },
-        body: multipartBody,
       }
     );
 
-    if (!uploadRes.ok) {
-      const errText = await uploadRes.text();
+    const uploadUrl = (sessionData as { uploadUrl?: string } | null)?.uploadUrl;
+    if (sessionErr || !uploadUrl) {
+      return NextResponse.json(
+        { error: sessionErr?.message || 'Google Drive upload session was not created.' },
+        { status: 502 }
+      );
+    }
+
+    // 2. Upload image bytes directly to Google Drive session URL
+    const putRes = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': mimeType,
+        'Content-Length': String(fileBuf.length),
+      },
+      body: fileBuf,
+    });
+
+    if (!putRes.ok) {
+      const errText = await putRes.text();
       return NextResponse.json(
         { error: `Google Drive upload failed: ${errText}` },
         { status: 502 }
       );
     }
 
-    const uploaded = (await uploadRes.json()) as { id?: string };
+    const uploaded = (await putRes.json()) as { id?: string };
     const driveFileId = uploaded.id;
     if (!driveFileId) {
       return NextResponse.json(
-        { error: 'Google Drive did not return a file ID' },
+        { error: 'Google Drive did not return a file ID.' },
         { status: 502 }
       );
     }
 
-    // Make file publicly viewable
-    await fetch(`https://www.googleapis.com/drive/v3/files/${driveFileId}/permissions`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
+    // 3. Finalize upload & make public via existing Supabase Edge Function
+    const { error: finErr } = await supabase.functions.invoke('finalize-upload', {
+      body: {
+        entityType: 'survey',
+        entityId: surveyId,
+        driveFileId,
+        fileName,
+        fileSize: fileBuf.length,
+        makePublic: true,
       },
-      body: JSON.stringify({ role: 'reader', type: 'anyone' }),
     });
+    if (finErr) {
+      return NextResponse.json(
+        { error: `Failed to finalize upload: ${finErr.message}` },
+        { status: 502 }
+      );
+    }
 
-    const supabase = await createClient();
+    // 4. Replace existing survey_media row or insert new one
     const { data: existingMedia } = await supabase
       .from('survey_media')
       .select('id')
