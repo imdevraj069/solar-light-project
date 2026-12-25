@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Layers, CheckCircle2, Loader2 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { Layers, CheckCircle2, Loader2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type {
   Project,
@@ -11,7 +12,7 @@ import type {
   ClusterLocation,
   ProjectAgent,
 } from '@/types/database';
-import { createClusterAction, finalizeClusterAction } from './actions';
+import { createClusterAction, finalizeClusterAction, deleteClusterAction } from './actions';
 
 interface ClustersClientProps {
   projects: Project[];
@@ -30,6 +31,7 @@ export function ClustersClient({
   clusterLocations,
   assignments,
 }: ClustersClientProps) {
+  const router = useRouter();
   const [projectId, setProjectId] = useState(projects[0]?.id ?? '');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [clusterName, setClusterName] = useState('');
@@ -38,6 +40,7 @@ export function ClustersClient({
   const [dropLat, setDropLat] = useState('');
   const [dropLng, setDropLng] = useState('');
   const [creating, setCreating] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const projectSurveys = approvedSurveys.filter((s) => {
     const effectiveProjectId =
@@ -245,15 +248,39 @@ export function ClustersClient({
                         <span className="capitalize">{c.status}</span>
                       </p>
                     </div>
-                    {c.status === 'draft' && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      {c.status === 'draft' && (
+                        <button
+                          onClick={() => handleFinalize(c.id)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-2.5 py-1 text-xs font-medium"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Finalize
+                        </button>
+                      )}
                       <button
-                        onClick={() => handleFinalize(c.id)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border border-emerald-500/30 px-2.5 py-1 text-xs font-medium"
+                        disabled={deletingId === c.id}
+                        onClick={async () => {
+                          if (!confirm(`Delete cluster "${c.name}"?`)) return;
+                          setDeletingId(c.id);
+                          const res = await deleteClusterAction(c.id);
+                          setDeletingId(null);
+                          if (res.error) toast.error(res.error);
+                          else {
+                            toast.success(`Deleted cluster "${c.name}"`);
+                            router.refresh();
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 disabled:opacity-50 px-2.5 py-1 text-xs font-medium"
                       >
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Finalize
+                        {deletingId === c.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                        Delete
                       </button>
-                    )}
+                    </div>
                   </div>
                 );
               })
