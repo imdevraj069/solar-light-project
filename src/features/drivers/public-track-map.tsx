@@ -429,8 +429,8 @@ export function PublicTrackMap({
           .filter((c) => !c.is_skipped && !c.is_crossed && !c.is_origin)
           .filter((c) => !c.branch_group || c.branch_group === decidedBranch);
         if (remainingStops.length > 0) {
-          const liveGridLat = Math.round(livePos.lat * 100) / 100;
-          const liveGridLng = Math.round(livePos.lng * 100) / 100;
+          const liveGridLat = Math.round(livePos.lat * 200) / 200;
+          const liveGridLng = Math.round(livePos.lng * 200) / 200;
           const dynCoords: [number, number][] = [
             [liveGridLat, liveGridLng],
             ...remainingStops.map((c) => [c.latitude, c.longitude] as [number, number]),
