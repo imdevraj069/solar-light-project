@@ -111,6 +111,37 @@ export function SurveysClient({
   const getDriveId = (s: SurveyWithRelations) =>
     s.survey_media?.[0]?.drive_file_id ?? null;
 
+  async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>, successMsg: string) {
+    const f = e.target.files?.[0];
+    if (!f || !selectedSurvey) return;
+    setUploadingPhoto(true);
+    try {
+      const fd = new FormData();
+      fd.append('survey_id', selectedSurvey.id);
+      fd.append('file', f);
+      const res = await fetch('/api/admin/surveys/upload-photo', {
+        method: 'POST',
+        body: fd,
+      });
+      const data = (await res.json()) as { drive_file_id?: string; error?: string };
+      if (!res.ok || !data.drive_file_id) {
+        toast.error(data.error || 'Upload failed');
+        return;
+      }
+      setSelectedSurvey({
+        ...selectedSurvey,
+        survey_media: [{ drive_file_id: data.drive_file_id, thumbnail_drive_file_id: null }],
+      });
+      toast.success(successMsg);
+      router.refresh();
+    } catch {
+      toast.error('Upload failed');
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = '';
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -338,39 +369,7 @@ export function SurveysClient({
                       accept="image/*"
                       className="hidden"
                       disabled={uploadingPhoto}
-                      onChange={async (e) => {
-                        const f = e.target.files?.[0];
-                        if (!f) return;
-                        setUploadingPhoto(true);
-                        try {
-                          const fd = new FormData();
-                          fd.append('survey_id', selectedSurvey.id);
-                          fd.append('file', f);
-                          const res = await fetch('/api/admin/surveys/upload-photo', {
-                            method: 'POST',
-                            body: fd,
-                          });
-                          const data = (await res.json()) as {
-                            drive_file_id?: string;
-                            error?: string;
-                          };
-                          if (!res.ok || !data.drive_file_id) {
-                            toast.error(data.error || 'Upload failed');
-                            return;
-                          }
-                          setSelectedSurvey({
-                            ...selectedSurvey,
-                            survey_media: [{ drive_file_id: data.drive_file_id, thumbnail_drive_file_id: null }],
-                          });
-                          toast.success('Photo replaced on Google Drive');
-                          router.refresh();
-                        } catch {
-                          toast.error('Upload failed');
-                        } finally {
-                          setUploadingPhoto(false);
-                          e.target.value = '';
-                        }
-                      }}
+                      onChange={(e) => void handlePhotoUpload(e, 'Photo replaced on Google Drive')}
                     />
                   </label>
                 </div>
@@ -401,39 +400,7 @@ export function SurveysClient({
                     accept="image/*"
                     className="hidden"
                     disabled={uploadingPhoto}
-                    onChange={async (e) => {
-                      const f = e.target.files?.[0];
-                      if (!f) return;
-                      setUploadingPhoto(true);
-                      try {
-                        const fd = new FormData();
-                        fd.append('survey_id', selectedSurvey.id);
-                        fd.append('file', f);
-                        const res = await fetch('/api/admin/surveys/upload-photo', {
-                          method: 'POST',
-                          body: fd,
-                        });
-                        const data = (await res.json()) as {
-                          drive_file_id?: string;
-                          error?: string;
-                        };
-                        if (!res.ok || !data.drive_file_id) {
-                          toast.error(data.error || 'Upload failed');
-                          return;
-                        }
-                        setSelectedSurvey({
-                          ...selectedSurvey,
-                          survey_media: [{ drive_file_id: data.drive_file_id, thumbnail_drive_file_id: null }],
-                        });
-                        toast.success('Photo uploaded to Google Drive');
-                        router.refresh();
-                      } catch {
-                        toast.error('Upload failed');
-                      } finally {
-                        setUploadingPhoto(false);
-                        e.target.value = '';
-                      }
-                    }}
+                    onChange={(e) => void handlePhotoUpload(e, 'Photo uploaded to Google Drive')}
                   />
                 </label>
               </div>
