@@ -5,6 +5,8 @@ import {
 } from '@/features/locations/locations-map-client';
 import type { Project, ProjectAgent } from '@/types/database';
 
+export const dynamic = 'force-dynamic';
+
 export default async function LocationsMapPage() {
   const supabase = await createClient();
 

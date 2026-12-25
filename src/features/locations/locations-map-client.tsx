@@ -313,16 +313,36 @@ export function LocationsMapClient({
             const avgLat = pts.reduce((a, p) => a + p.latitude, 0) / pts.length;
             const avgLng = pts.reduce((a, p) => a + p.longitude, 0) / pts.length;
             const color = cl.heatmap_color || palette[ci % palette.length];
-            const radiusM = Math.max(250, Math.min(2000, pts.length * 45));
+            const radiusM = Math.max(300, Math.min(2200, pts.length * 60));
+            // 3-layer smooth concentric heatmap glow
+            L.circle([avgLat, avgLng], {
+              radius: radiusM * 1.45,
+              stroke: false,
+              fillColor: color,
+              fillOpacity: 0.1,
+            }).addTo(map);
             L.circle([avgLat, avgLng], {
               radius: radiusM,
               color,
               weight: 1.5,
+              dashArray: '6, 5',
               fillColor: color,
-              fillOpacity: 0.22,
-            })
-              .addTo(map)
-              .bindTooltip(`${cl.name} · ${pts.length} pole(s)`);
+              fillOpacity: 0.18,
+            }).addTo(map);
+            L.circle([avgLat, avgLng], {
+              radius: radiusM * 0.55,
+              stroke: false,
+              fillColor: color,
+              fillOpacity: 0.28,
+            }).addTo(map);
+            // Clean floating cluster label pill
+            L.marker([avgLat, avgLng], {
+              interactive: false,
+              icon: L.divIcon({
+                className: '',
+                html: `<div style="transform:translate(-50%,-50%);white-space:nowrap;background:rgba(255,255,255,0.95);border:1.5px solid ${color};color:#0f172a;padding:3px 9px;border-radius:9999px;font-size:11px;font-weight:700;box-shadow:0 2px 8px rgba(15,23,42,0.18);display:inline-flex;align-items:center;gap:5px;"><span style="width:8px;height:8px;border-radius:9999px;background:${color};display:inline-block;"></span>${cl.name} · ${pts.length}</div>`,
+              }),
+            }).addTo(map);
           }
           if (cl.drop_latitude != null && cl.drop_longitude != null) {
             L.circleMarker([cl.drop_latitude, cl.drop_longitude], {
