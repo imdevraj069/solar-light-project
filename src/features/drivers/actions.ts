@@ -174,6 +174,7 @@ export async function addCheckpointAction(formData: {
   longitude: number;
   is_origin: boolean;
   is_destination: boolean;
+  branch_group?: string | null;
 }) {
   const session = await requireAdmin();
   const supabase = await createClient();
@@ -196,6 +197,7 @@ export async function addCheckpointAction(formData: {
     longitude: formData.longitude,
     is_origin: formData.is_origin,
     is_destination: formData.is_destination,
+    branch_group: formData.branch_group || null,
   });
 
   if (error) return { error: error.message };

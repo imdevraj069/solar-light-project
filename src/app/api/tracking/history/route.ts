@@ -156,5 +156,69 @@ export async function POST(request: NextRequest) {
     serverTimestamp: new Date().toISOString(),
   });
 
+  // Dynamic checkpoint crossing & 5 km first-branch auto-detection (Route A vs Route B)
+  if (subjectType === 'trip' && latest) {
+    try {
+      const { data: cps } = await supabase
+        .from('driver_checkpoints')
+        .select('id, latitude, longitude, sequence_order, branch_group, is_crossed, is_skipped')
+        .eq('trip_id', subjectId)
+        .eq('is_skipped', false)
+        .order('sequence_order', { ascending: true });
+
+      const list = (cps ?? []) as Array<{
+        id: string;
+        latitude: number;
+        longitude: number;
+        sequence_order: number;
+        branch_group: string | null;
+        is_crossed: boolean;
+        is_skipped: boolean;
+      }>;
+
+      const decidedBranch = list.find((c) => c.branch_group && c.is_crossed)?.branch_group ?? null;
+      const nowIso = new Date().toISOString();
+
+      // If no branch decided yet, test first checkpoint of each branch with 5 km decision radius
+      if (!decidedBranch) {
+        const branchGroups = Array.from(new Set(list.map((c) => c.branch_group).filter(Boolean))) as string[];
+        for (const bg of branchGroups) {
+          const first = list.find((c) => c.branch_group === bg);
+          if (!first) continue;
+          const d = haversineMeters(latest.latitude, latest.longitude, first.latitude, first.longitude);
+          if (d <= 5000) {
+            await supabase
+              .from('driver_checkpoints')
+              .update({ is_crossed: true, crossed_at: nowIso })
+              .eq('id', first.id);
+            await supabase
+              .from('driver_checkpoints')
+              .update({ is_skipped: true })
+              .eq('trip_id', subjectId)
+              .not('branch_group', 'is', null)
+              .neq('branch_group', bg);
+            break;
+          }
+        }
+      }
+
+      // Mark regular uncrossed checkpoints within 2 km as crossed
+      for (const cp of list) {
+        if (cp.is_crossed || cp.is_skipped) continue;
+        if (cp.branch_group && decidedBranch && cp.branch_group !== decidedBranch) continue;
+        if (cp.branch_group && !decidedBranch) continue;
+        const d = haversineMeters(latest.latitude, latest.longitude, cp.latitude, cp.longitude);
+        if (d <= 2000) {
+          await supabase
+            .from('driver_checkpoints')
+            .update({ is_crossed: true, crossed_at: nowIso })
+            .eq('id', cp.id);
+        }
+      }
+    } catch {
+      // non-fatal: never block live tracking response
+    }
+  }
+
   return NextResponse.json({ inserted: rows.length, skippedStationary: validPoints.length - rows.length });
 }

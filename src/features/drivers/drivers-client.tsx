@@ -59,6 +59,7 @@ export function DriversClient({
   const [routeDriver, setRouteDriver] = useState<DriverRow | null>(null);
   const [historyDriver, setHistoryDriver] = useState<DriverRow | null>(null);
   const [cpType, setCpType] = useState<'origin' | 'checkpoint' | 'destination'>('origin');
+  const [cpBranch, setCpBranch] = useState<'' | 'A' | 'B'>('');
   const [cpName, setCpName] = useState('');
   const [gmapUrl, setGmapUrl] = useState('');
   const [cpLat, setCpLat] = useState('');
@@ -525,6 +526,17 @@ export function DriversClient({
                 <option value="checkpoint">Checkpoint (2 km Auto-Cross)</option>
                 <option value="destination">Destination (2 km Stop Lock)</option>
               </select>
+              {cpType === 'checkpoint' && (
+                <select
+                  value={cpBranch}
+                  onChange={(e) => setCpBranch(e.target.value as '' | 'A' | 'B')}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900"
+                >
+                  <option value="">Common Route (Main Highway)</option>
+                  <option value="A">Route A (Alternate Branch — 5 km auto-detect)</option>
+                  <option value="B">Route B (Alternate Branch — 5 km auto-detect)</option>
+                </select>
+              )}
               <input
                 required
                 placeholder="Location Name (e.g. Prayagraj Warehouse)"
