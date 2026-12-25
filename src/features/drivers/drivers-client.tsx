@@ -29,6 +29,9 @@ export interface DriverRow {
   full_name: string;
   email: string;
   phone: string | null;
+  active_trip_status?: string | null;
+  active_consignment_number?: string | null;
+  completed_trips_count?: number;
 }
 
 export function DriversClient({
@@ -290,6 +293,29 @@ export function DriversClient({
                       <p className="font-medium text-slate-900">{d.full_name}</p>
                       <p className="text-xs text-slate-500">{d.email}</p>
                       {d.phone && <p className="text-[11px] text-slate-500">{d.phone}</p>}
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        {d.active_trip_status ? (
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize ${
+                              d.active_trip_status === 'active'
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                                : 'bg-amber-50 border-amber-200 text-amber-800'
+                            }`}
+                          >
+                            {d.active_trip_status}
+                            {d.active_consignment_number ? ` · ${d.active_consignment_number}` : ''}
+                          </span>
+                        ) : (
+                          <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                            Idle
+                          </span>
+                        )}
+                        {(d.completed_trips_count ?? 0) > 0 && (
+                          <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">
+                            {d.completed_trips_count} completed
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3 text-slate-700 font-mono text-xs">
                       {d.vehicle_number ?? '—'}
