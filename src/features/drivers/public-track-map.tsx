@@ -73,6 +73,8 @@ export function PublicTrackMap({
     useState<CheckpointItem[]>(initialCheckpoints);
   const [tripStatus, setTripStatus] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [lastPingAt, setLastPingAt] = useState<number | null>(null);
+  const seededServerRef = useRef(false);
   const isCompleted = tripStatus === 'completed';
   const mapRef = useRef<HTMLDivElement | null>(null);
   const leafletMapRef = useRef<import('leaflet').Map | null>(null);
@@ -87,6 +89,7 @@ export function PublicTrackMap({
     (lat: number, lng: number, timestamp: string, source: string) => {
       const pt: TrackPoint = { lat, lng, timestamp, source };
       setLivePos(pt);
+      setLastPingAt(Date.now());
       setHistory((prev) => {
         const last = prev[prev.length - 1];
         if (
@@ -123,7 +126,8 @@ export function PublicTrackMap({
           if (Array.isArray(d?.checkpoints)) {
             setCheckpoints(d.checkpoints as CheckpointItem[]);
           }
-          if (Array.isArray(d?.recentPoints) && d.recentPoints.length > 0) {
+          if (!seededServerRef.current && Array.isArray(d?.recentPoints) && d.recentPoints.length > 0) {
+            seededServerRef.current = true;
             const serverPts: TrackPoint[] = (
               d.recentPoints as Array<{
                 latitude: number;
@@ -136,12 +140,12 @@ export function PublicTrackMap({
               lat: p.latitude,
               lng: p.longitude,
               timestamp: p.recorded_at,
-              source: 'Server',
+              source: 'Server DB',
               speedMps: p.speed_mps ?? null,
               accuracyMeters: p.accuracy_meters ?? null,
             }));
-            setHistory(serverPts.slice(-1000));
-            setLivePos(serverPts[serverPts.length - 1]);
+            setHistory((prev) => (prev.length === 0 ? serverPts.slice(-1000) : prev));
+            setLivePos((prev) => prev ?? serverPts[serverPts.length - 1]);
           }
         })
         .catch(() => {});
@@ -364,34 +368,41 @@ export function PublicTrackMap({
                       </span>
                     );
                   }
-                  const ageSec = livePos
-                    ? Math.max(0, Math.round((nowMs - new Date(livePos.timestamp).getTime()) / 1000))
-                    : null;
-                  if (ageSec === null) {
-                    return (
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
-                        Waiting
-                      </span>
-                    );
-                  }
-                  if (ageSec < 30) {
-                    return (
-                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
-                        ● Live ({ageSec}s ago)
-                      </span>
-                    );
-                  }
-                  if (ageSec <= 120) {
-                    return (
-                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800">
-                        ● Delayed ({ageSec}s ago)
-                      </span>
-                    );
-                  }
+                  const refMs = lastPingAt ?? (livePos ? new Date(livePos.timestamp).getTime() : null);
+                  const ageSec = refMs !== null ? Math.max(0, Math.round((nowMs - refMs) / 1000)) : null;
+                  const speedKmh = livePos?.speedMps != null ? livePos.speedMps * 3.6 : 0;
+                  const isMoving = speedKmh > 2;
                   return (
-                    <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
-                      ● Offline ({Math.round(ageSec / 60)}m ago)
-                    </span>
+                    <>
+                      {ageSec === null ? (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                          Waiting
+                        </span>
+                      ) : ageSec < 30 ? (
+                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+                          ● Tracking Live ({ageSec}s ago)
+                        </span>
+                      ) : ageSec <= 120 ? (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-800">
+                          ● Delayed ({ageSec}s ago)
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
+                          ● Offline ({Math.round(ageSec / 60)}m ago)
+                        </span>
+                      )}
+                      {ageSec !== null && ageSec <= 120 && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            isMoving
+                              ? 'bg-blue-100 text-blue-800'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          }`}
+                        >
+                          {isMoving ? `Moving (${speedKmh.toFixed(1)} km/h)` : 'Halted'}
+                        </span>
+                      )}
+                    </>
                   );
                 })()}
               </div>
