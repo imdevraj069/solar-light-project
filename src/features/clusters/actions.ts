@@ -13,6 +13,7 @@ const createClusterSchema = z.object({
   drop_location_name: z.string().optional(),
   drop_latitude: z.number().finite().nullable().optional(),
   drop_longitude: z.number().finite().nullable().optional(),
+  heatmap_color: z.string().optional(),
 });
 
 export async function createClusterAction(formData: {
@@ -23,6 +24,7 @@ export async function createClusterAction(formData: {
   drop_location_name?: string;
   drop_latitude?: number | null;
   drop_longitude?: number | null;
+  heatmap_color?: string;
 }) {
   const session = await requireAdmin();
   const parsed = createClusterSchema.safeParse(formData);
@@ -40,6 +42,7 @@ export async function createClusterAction(formData: {
       drop_location_name: parsed.data.drop_location_name?.trim() || null,
       drop_latitude: parsed.data.drop_latitude ?? null,
       drop_longitude: parsed.data.drop_longitude ?? null,
+      heatmap_color: parsed.data.heatmap_color?.trim() || null,
       status: 'draft',
       created_by: session.userId,
     })

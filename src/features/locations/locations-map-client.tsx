@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { MapPin, Layers, ArrowLeftRight, X, Check, CheckCircle2, XCircle, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Project, ProjectAgent } from '@/types/database';
 import { submitSurveyReviewAction } from '@/features/surveys/actions';
+import { createClusterAction } from '@/features/clusters/actions';
 
 export interface MapSurveyItem {
   id: string;
@@ -23,9 +25,23 @@ export interface MapSurveyItem {
 interface MapClusterItem {
   id: string;
   name: string;
+  heatmap_color?: string | null;
   drop_location_name?: string | null;
   drop_latitude?: number | null;
   drop_longitude?: number | null;
+}
+
+const HEATMAP_SWATCHES = ['#8b5cf6', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#ef4444', '#4f46e5', '#14b8a6'];
+
+function pointInPolygon(lat: number, lng: number, poly: Array<[number, number]>): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const yi = poly[i][0], xi = poly[i][1];
+    const yj = poly[j][0], xj = poly[j][1];
+    const intersect = yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
 }
 
 interface LocationsMapClientProps {
@@ -51,6 +67,7 @@ export function LocationsMapClient({
   clusters = [],
   clusterLocations = [],
 }: LocationsMapClientProps) {
+  const router = useRouter();
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<import('leaflet').Map | null>(null);
   const [projectFilter, setProjectFilter] = useState('all');
@@ -66,8 +83,17 @@ export function LocationsMapClient({
   const [shiftReason, setShiftReason] = useState('');
   const [savingShift, setSavingShift] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
+  const [selectTool, setSelectTool] = useState<'box' | 'oval' | 'lasso'>('box');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showHeatmap, setShowHeatmap] = useState(false);
+  const [clusterModalOpen, setClusterModalOpen] = useState(false);
+  const [clName, setClName] = useState('');
+  const [clCode, setClCode] = useState('');
+  const [clColor, setClColor] = useState('#8b5cf6');
+  const [clDropName, setClDropName] = useState('');
+  const [clDropLat, setClDropLat] = useState('');
+  const [clDropLng, setClDropLng] = useState('');
+  const [savingCluster, setSavingCluster] = useState(false);
 
   const filtered = useMemo(() => {
     return surveys.filter((s) => {
@@ -196,34 +222,82 @@ export function LocationsMapClient({
       if (selectMode) {
         map.dragging.disable();
         let startLatLng: import('leaflet').LatLng | null = null;
-        let box: import('leaflet').Rectangle | null = null;
+        let shape: import('leaflet').Layer | null = null;
+        let lassoPts: Array<[number, number]> = [];
         map.on('mousedown', (e) => {
           startLatLng = e.latlng;
-          if (box) map.removeLayer(box);
-          box = L.rectangle(L.latLngBounds(startLatLng, startLatLng), {
-            color: '#2563eb',
-            weight: 2,
-            dashArray: '5,5',
-            fillOpacity: 0.15,
-          }).addTo(map);
+          lassoPts = [[e.latlng.lat, e.latlng.lng]];
+          if (shape) map.removeLayer(shape);
+          if (selectTool === 'box') {
+            shape = L.rectangle(L.latLngBounds(startLatLng, startLatLng), {
+              color: '#2563eb',
+              weight: 2,
+              dashArray: '5,5',
+              fillOpacity: 0.15,
+            }).addTo(map);
+          } else if (selectTool === 'oval') {
+            shape = L.polygon([[e.latlng.lat, e.latlng.lng]], {
+              color: '#2563eb',
+              weight: 2,
+              dashArray: '5,5',
+              fillOpacity: 0.15,
+            }).addTo(map);
+          } else {
+            shape = L.polyline(lassoPts, {
+              color: '#2563eb',
+              weight: 2.5,
+              dashArray: '5,5',
+            }).addTo(map);
+          }
         });
         map.on('mousemove', (e) => {
-          if (startLatLng && box) {
-            box.setBounds(L.latLngBounds(startLatLng, e.latlng));
+          if (!startLatLng || !shape) return;
+          if (selectTool === 'box') {
+            (shape as import('leaflet').Rectangle).setBounds(L.latLngBounds(startLatLng, e.latlng));
+          } else if (selectTool === 'oval') {
+            const cLat = (startLatLng.lat + e.latlng.lat) / 2;
+            const cLng = (startLatLng.lng + e.latlng.lng) / 2;
+            const rLat = Math.abs(e.latlng.lat - startLatLng.lat) / 2;
+            const rLng = Math.abs(e.latlng.lng - startLatLng.lng) / 2;
+            const pts: Array<[number, number]> = [];
+            for (let k = 0; k < 36; k++) {
+              const t = (k / 36) * Math.PI * 2;
+              pts.push([cLat + Math.sin(t) * rLat, cLng + Math.cos(t) * rLng]);
+            }
+            (shape as import('leaflet').Polygon).setLatLngs(pts);
+          } else {
+            lassoPts.push([e.latlng.lat, e.latlng.lng]);
+            (shape as import('leaflet').Polyline).setLatLngs(lassoPts);
           }
         });
         map.on('mouseup', (e) => {
           if (!startLatLng) return;
-          const b = L.latLngBounds(startLatLng, e.latlng);
-          const inside = filtered
-            .filter((s) => b.contains([s.latitude, s.longitude]))
-            .map((s) => s.id);
+          let inside: string[] = [];
+          if (selectTool === 'box') {
+            const b = L.latLngBounds(startLatLng, e.latlng);
+            inside = filtered.filter((s) => b.contains([s.latitude, s.longitude])).map((s) => s.id);
+          } else if (selectTool === 'oval') {
+            const cLat = (startLatLng.lat + e.latlng.lat) / 2;
+            const cLng = (startLatLng.lng + e.latlng.lng) / 2;
+            const rLat = Math.max(1e-7, Math.abs(e.latlng.lat - startLatLng.lat) / 2);
+            const rLng = Math.max(1e-7, Math.abs(e.latlng.lng - startLatLng.lng) / 2);
+            inside = filtered
+              .filter((s) => ((s.latitude - cLat) / rLat) ** 2 + ((s.longitude - cLng) / rLng) ** 2 <= 1)
+              .map((s) => s.id);
+          } else {
+            if (lassoPts.length >= 3) {
+              inside = filtered
+                .filter((s) => pointInPolygon(s.latitude, s.longitude, lassoPts))
+                .map((s) => s.id);
+            }
+          }
           setSelectedIds(inside);
           toast.success(`Selected ${inside.length} location(s)`);
           startLatLng = null;
-          if (box) {
-            map.removeLayer(box);
-            box = null;
+          lassoPts = [];
+          if (shape) {
+            map.removeLayer(shape);
+            shape = null;
           }
         });
       }
@@ -238,7 +312,7 @@ export function LocationsMapClient({
           if (pts.length > 0) {
             const avgLat = pts.reduce((a, p) => a + p.latitude, 0) / pts.length;
             const avgLng = pts.reduce((a, p) => a + p.longitude, 0) / pts.length;
-            const color = palette[ci % palette.length];
+            const color = cl.heatmap_color || palette[ci % palette.length];
             const radiusM = Math.max(250, Math.min(2000, pts.length * 45));
             L.circle([avgLat, avgLng], {
               radius: radiusM,
@@ -278,7 +352,7 @@ export function LocationsMapClient({
         mapInstanceRef.current = null;
       }
     };
-  }, [filtered, satellite, shiftingMode, suggestedCoords, selectMode, selectedIds, showHeatmap, clusters, clusterLocations]);
+  }, [filtered, satellite, shiftingMode, suggestedCoords, selectMode, selectTool, selectedIds, showHeatmap, clusters, clusterLocations]);
 
   async function handleSaveShifting() {
     if (!selectedSurvey || !suggestedCoords) {
@@ -377,33 +451,243 @@ export function LocationsMapClient({
         </div>
       </div>
 
-      {(selectMode || selectedIds.length > 0) && (
-        <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs text-blue-900 flex flex-wrap items-center justify-between gap-2">
-          <span>
-            {selectMode ? (
-              <><strong>Drag-to-Select Active:</strong> Drag a box on the map to select pins.</>
-            ) : (
-              <><strong>{selectedIds.length}</strong> location(s) selected.</>
-            )}
-            {selectMode && selectedIds.length > 0 && ` (${selectedIds.length} selected)`}
-          </span>
-          <div className="flex items-center gap-3">
-            {selectedIds.length > 0 && (
-              <a
-                href="/admin/clusters"
-                className="font-semibold text-blue-700 hover:underline"
-              >
-                Open Clusters →
-              </a>
-            )}
-            {selectedIds.length > 0 && (
-              <button
-                onClick={() => setSelectedIds([])}
-                className="text-slate-600 hover:underline"
-              >
-                Clear
+      {(selectMode || selectedIds.length > 0) && (() => {
+        const picked = filtered.filter((s) => selectedIds.includes(s.id));
+        const projSet = new Set(
+          picked.map(
+            (s) =>
+              s.project_id ??
+              assignments.find((a) => a.agent_id === s.agent_id)?.project_id ??
+              null
+          )
+        );
+        const notApproved = picked.filter((s) => s.review_status !== 'approved');
+        const singleProject = projSet.size === 1 && !projSet.has(null);
+        const canCreate = picked.length > 0 && singleProject && notApproved.length === 0;
+        return (
+          <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs text-blue-900 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {selectMode && (
+                <div className="inline-flex rounded-md border border-blue-300 bg-white overflow-hidden">
+                  {(['box', 'oval', 'lasso'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setSelectTool(t)}
+                      className={`px-2.5 py-1 text-[11px] font-semibold capitalize ${
+                        selectTool === t ? 'bg-blue-600 text-white' : 'text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <span>
+                <strong>{picked.length}</strong> selected
+                {picked.length > 0 && !singleProject && (
+                  <span className="ml-2 text-rose-700 font-semibold">· Mixed projects!</span>
+                )}
+                {picked.length > 0 && notApproved.length > 0 && (
+                  <span className="ml-2 text-amber-800 font-semibold">
+                    · {notApproved.length} not approved
+                  </span>
+                )}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {notApproved.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const approvedOnly = picked.filter((s) => s.review_status === 'approved').map((s) => s.id);
+                    setSelectedIds(approvedOnly);
+                    toast.success(`Kept ${approvedOnly.length} approved pin(s)`);
+                  }}
+                  className="rounded border border-amber-300 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-800"
+                >
+                  Keep Approved Only
+                </button>
+              )}
+              {picked.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!singleProject) {
+                      toast.error('All selected locations must belong to the same project');
+                      return;
+                    }
+                    if (notApproved.length > 0) {
+                      toast.error(`${notApproved.length} selected pin(s) are not approved yet`);
+                      return;
+                    }
+                    setClusterModalOpen(true);
+                  }}
+                  className={`rounded px-3 py-1 text-[11px] font-semibold text-white ${
+                    canCreate ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  Create Cluster ({picked.length})
+                </button>
+              )}
+              {picked.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds([])}
+                  className="text-slate-600 hover:underline px-1"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {clusterModalOpen && (
+        <div
+          onClick={() => setClusterModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-slate-900">
+                Create Cluster ({selectedIds.length} approved pins)
+              </h3>
+              <button onClick={() => setClusterModalOpen(false)} className="text-slate-500 hover:text-slate-900">
+                <X className="h-5 w-5" />
               </button>
-            )}
+            </div>
+            <div className="space-y-3 text-xs">
+              <input
+                placeholder="Cluster Name (required)"
+                value={clName}
+                onChange={(e) => setClName(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+              />
+              <input
+                placeholder="Cluster Code (optional)"
+                value={clCode}
+                onChange={(e) => setClCode(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+              />
+              <div>
+                <p className="font-semibold text-slate-700 mb-1.5">Heatmap Color</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {HEATMAP_SWATCHES.map((sw) => (
+                    <button
+                      key={sw}
+                      type="button"
+                      onClick={() => setClColor(sw)}
+                      className={`h-6 w-6 rounded-full border-2 ${clColor === sw ? 'border-slate-900 scale-110' : 'border-white shadow'}`}
+                      style={{ backgroundColor: sw }}
+                    />
+                  ))}
+                  <input
+                    type="color"
+                    value={clColor}
+                    onChange={(e) => setClColor(e.target.value)}
+                    className="h-6 w-8 rounded border border-slate-300 cursor-pointer"
+                  />
+                </div>
+              </div>
+              <div className="border-t border-slate-100 pt-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="font-semibold text-slate-700">Drop Point Location (Optional)</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!navigator.geolocation) {
+                        toast.error('Geolocation not supported');
+                        return;
+                      }
+                      navigator.geolocation.getCurrentPosition(
+                        (pos) => {
+                          setClDropLat(pos.coords.latitude.toFixed(6));
+                          setClDropLng(pos.coords.longitude.toFixed(6));
+                          if (!clDropName.trim()) setClDropName('Current Location');
+                        },
+                        (err) => toast.error(err.message)
+                      );
+                    }}
+                    className="text-[11px] font-semibold text-amber-700 hover:underline"
+                  >
+                    Use My Location
+                  </button>
+                </div>
+                <input
+                  placeholder="Drop location name"
+                  value={clDropName}
+                  onChange={(e) => setClDropName(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    placeholder="Drop latitude"
+                    value={clDropLat}
+                    onChange={(e) => setClDropLat(e.target.value)}
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
+                  />
+                  <input
+                    placeholder="Drop longitude"
+                    value={clDropLng}
+                    onChange={(e) => setClDropLng(e.target.value)}
+                    className="rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-900"
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={savingCluster}
+                onClick={async () => {
+                  const first = filtered.find((s) => selectedIds.includes(s.id));
+                  const projectId =
+                    first?.project_id ??
+                    assignments.find((a) => a.agent_id === first?.agent_id)?.project_id;
+                  if (!projectId) {
+                    toast.error('Could not resolve project ID');
+                    return;
+                  }
+                  if (clName.trim().length < 2) {
+                    toast.error('Cluster name is required');
+                    return;
+                  }
+                  setSavingCluster(true);
+                  const res = await createClusterAction({
+                    project_id: projectId,
+                    name: clName.trim(),
+                    code: clCode.trim() || undefined,
+                    survey_ids: selectedIds,
+                    heatmap_color: clColor,
+                    drop_location_name: clDropName.trim() || undefined,
+                    drop_latitude: clDropLat.trim() ? Number(clDropLat.trim()) : null,
+                    drop_longitude: clDropLng.trim() ? Number(clDropLng.trim()) : null,
+                  });
+                  setSavingCluster(false);
+                  if (res.error) {
+                    toast.error(res.error);
+                    return;
+                  }
+                  toast.success(`Cluster "${clName.trim()}" created with ${selectedIds.length} poles`);
+                  setClusterModalOpen(false);
+                  setClName('');
+                  setClCode('');
+                  setClDropName('');
+                  setClDropLat('');
+                  setClDropLng('');
+                  setSelectedIds([]);
+                  setSelectMode(false);
+                  setShowHeatmap(true);
+                  router.refresh();
+                }}
+                className="w-full rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold py-2 text-sm"
+              >
+                {savingCluster ? 'Creating...' : 'Create Cluster'}
+              </button>
+            </div>
           </div>
         </div>
       )}

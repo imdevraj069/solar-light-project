@@ -16,7 +16,7 @@ export default async function LocationsMapPage() {
         .order('captured_at', { ascending: false }),
       supabase.from('projects').select('id, name').order('name', { ascending: true }),
       supabase.from('project_agents').select('*').eq('status', 'active'),
-      supabase.from('clusters').select('id, name, drop_location_name, drop_latitude, drop_longitude'),
+      supabase.from('clusters').select('id, name, heatmap_color, drop_location_name, drop_latitude, drop_longitude'),
       supabase.from('cluster_locations').select('cluster_id, survey_id'),
     ]);
 
