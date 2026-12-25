@@ -334,33 +334,14 @@ export function PublicTrackMap({
           .catch(() => {});
       };
 
-      // Common leg segments (covered = green, remaining = blue)
-      const commonNoDest = commonCps.filter((c) => !c.is_destination);
-      for (let i = 0; i < commonNoDest.length - 1; i++) {
-        const a = commonNoDest[i];
-        const b = commonNoDest[i + 1];
-        const covered = a.is_crossed && b.is_crossed;
-        drawRoadPolyline(
-          [
-            [a.latitude, a.longitude],
-            [b.latitude, b.longitude],
-          ],
-          {
-            color: covered ? '#10b981' : '#2563eb',
-            weight: covered ? 4 : 3.5,
-            opacity: 0.9,
-          }
-        );
-      }
-
-      // Branch legs (Route A, Route B, ...)
+      // Branch legs (Route A, Route B, ...) — yellow dashed when undecided, grey dashed when skipped
       branchGroups.forEach((bg) => {
         const bPts = checkpoints.filter((c) => c.branch_group === bg);
         if (bPts.length === 0) return;
         const isSkipped = bPts.every((c) => c.is_skipped);
         const isChosen = decidedBranch === bg;
-        const color = isSkipped ? '#94a3b8' : isChosen ? '#2563eb' : '#eab308';
-        const dash = isChosen ? undefined : '8, 7';
+        if (isChosen) return; // drawn as part of the single dynamic blue route ahead
+        const color = isSkipped ? '#94a3b8' : '#eab308';
         const coords: [number, number][] = [
           ...(forkCp ? ([[forkCp.latitude, forkCp.longitude]] as [number, number][]) : []),
           ...bPts.map((c) => [c.latitude, c.longitude] as [number, number]),
@@ -368,22 +349,11 @@ export function PublicTrackMap({
         ];
         drawRoadPolyline(coords, {
           color,
-          weight: isChosen ? 4 : 3,
-          dashArray: dash,
+          weight: 3,
+          dashArray: '8, 7',
           opacity: isSkipped ? 0.5 : 0.9,
         });
       });
-
-      // If no branch groups exist, connect last common checkpoint directly to destination
-      if (branchGroups.length === 0 && forkCp && destCp) {
-        drawRoadPolyline(
-          [
-            [forkCp.latitude, forkCp.longitude],
-            [destCp.latitude, destCp.longitude],
-          ],
-          { color: destCp.is_crossed ? '#10b981' : '#2563eb', weight: 3.5, opacity: 0.9 }
-        );
-      }
 
       checkpoints.forEach((cp, idx) => {
         const isOrigin = cp.is_origin ?? idx === 0;
