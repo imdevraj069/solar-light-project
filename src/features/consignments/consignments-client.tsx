@@ -44,7 +44,19 @@ interface TripDetailRow {
   external_tracking_url?: string | null;
   driver_id: string | null;
   driver_dl_no?: string | null;
+  driver_dl_expiry?: string | null;
+  driver_dl_photo_drive_id?: string | null;
+  driver_photo_drive_id?: string | null;
   loading_video_drive_id?: string | null;
+  loading_remarks?: string | null;
+  origin_name?: string | null;
+  origin_lat?: number | null;
+  origin_lng?: number | null;
+  destination_name?: string | null;
+  destination_lat?: number | null;
+  destination_lng?: number | null;
+  started_at?: string | null;
+  tracking_token?: string | null;
   trip_item_allocations?: TripAllocRow[];
 }
 interface LoadingTaskDetailRow {
@@ -52,6 +64,7 @@ interface LoadingTaskDetailRow {
   trip_id: string | null;
   title: string;
   status: string;
+  loaded_qty?: number | null;
   drive_file_id: string | null;
   remarks: string | null;
 }
@@ -71,6 +84,8 @@ interface ConsignmentRow {
   eway_bill_drive_id: string | null;
   loading_video_drive_id: string | null;
   status: string;
+  admin_verified_at?: string | null;
+  draft_payload?: { ewayBill?: { fromState?: string; toState?: string } } | null;
   dispatch_checklist?: VerifiedChecklistItem[] | null;
   consignment_items?: { id: string; item_name: string; requested_qty: number; loaded_qty: number; received_qty: number }[];
   trips?: TripDetailRow[];
@@ -497,10 +512,117 @@ export function ConsignmentsClient({
               </div>
             </div>
 
+            {/* Loading Tasks & Remarks */}
+            {(inspectTarget.loading_tasks ?? []).length > 0 && (
+              <div className="text-xs space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <p className="font-semibold text-slate-800">Loading Tasks &amp; Remarks</p>
+                {inspectTarget.loading_tasks!.map((lt) => (
+                  <div key={lt.id} className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900">{lt.title}</span>
+                      <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold capitalize text-emerald-700">
+                        {lt.status}{lt.loaded_qty != null ? ` · ${lt.loaded_qty} units` : ''}
+                      </span>
+                    </div>
+                    {lt.remarks && (
+                      <p className="text-slate-700 leading-relaxed">{lt.remarks}</p>
+                    )}
+                    {lt.drive_file_id && (
+                      <a
+                        href={`https://drive.google.com/file/d/${lt.drive_file_id}/view`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-indigo-600 underline font-medium"
+                      >
+                        View Loading Video / Proof <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Vehicle, Driver DL, Media & Route Details */}
+            {(inspectTarget.trips ?? []).length > 0 && (
+              <div className="text-xs space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <p className="font-semibold text-slate-800">Vehicle, Driver, Media &amp; Route</p>
+                {inspectTarget.trips!.map((tr) => (
+                  <div key={tr.id} className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900">
+                        {tr.vehicle_label || `Shipment #${tr.shipment_number ?? 1}`} · {tr.vehicle_number}
+                      </span>
+                      <span className="text-[11px] text-slate-600">
+                        {tr.vehicle_type || 'Truck'}{tr.capacity_tons ? ` · ${tr.capacity_tons}t` : ''}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-600">
+                      <div>DL No: <b className="text-slate-800">{tr.driver_dl_no || '—'}</b></div>
+                      <div>DL Expiry: <b className="text-slate-800">{tr.driver_dl_expiry || '—'}</b></div>
+                      <div>Origin: <b className="text-slate-800">{tr.origin_name || '—'}</b></div>
+                      <div>Destination: <b className="text-slate-800">{tr.destination_name || '—'}</b></div>
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {tr.vehicle_photo_drive_id && (
+                        <a
+                          href={`https://drive.google.com/file/d/${tr.vehicle_photo_drive_id}/view`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                        >
+                          Vehicle / Number Plate Photo <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                      {tr.driver_dl_photo_drive_id && (
+                        <a
+                          href={`https://drive.google.com/file/d/${tr.driver_dl_photo_drive_id}/view`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-800 hover:bg-blue-100"
+                        >
+                          Driver DL Photo <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                      {tr.driver_photo_drive_id && (
+                        <a
+                          href={`https://drive.google.com/file/d/${tr.driver_photo_drive_id}/view`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-100"
+                        >
+                          Driver Portrait <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                      {tr.tracking_token && (
+                        <a
+                          href={`/track/${tr.tracking_token}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                        >
+                          Open Live Tracking <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* E-Way Bill Documents */}
-            <div id="modal-sec-eway" className="text-xs text-slate-600 space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <div id="modal-sec-eway" className="text-xs text-slate-600 space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span>E-Way Bill: <b>{inspectTarget.eway_bill_no || (inspectTarget.eway_bill_documents?.[0]?.document_number) || 'Missing'}</b></span>
+                {(inspectTarget.draft_payload?.ewayBill?.fromState || inspectTarget.draft_payload?.ewayBill?.toState) && (
+                  <span className="rounded bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                    {inspectTarget.draft_payload?.ewayBill?.fromState || '—'} → {inspectTarget.draft_payload?.ewayBill?.toState || '—'}
+                  </span>
+                )}
+                {inspectTarget.admin_verified_at && (
+                  <span className="text-[11px] text-emerald-700 font-medium">
+                    Verified: {new Date(inspectTarget.admin_verified_at).toLocaleString()}
+                  </span>
+                )}
                 {inspectTarget.eway_bill_drive_id && !inspectTarget.eway_bill_drive_id.startsWith('media-') && (
                   <a
                     href={`https://drive.google.com/file/d/${inspectTarget.eway_bill_drive_id}/view`}
