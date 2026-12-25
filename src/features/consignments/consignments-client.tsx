@@ -458,13 +458,47 @@ export function ConsignmentsClient({
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4"
           >
-            <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-              <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-              Verify &amp; Approve Dispatch · {inspectTarget.consignment_number}
-            </h3>
+            <div className="sticky top-0 z-10 -mx-6 -mt-6 px-6 pt-5 pb-3 bg-white border-b border-slate-100 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                  <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                  Verify &amp; Approve Dispatch · {inspectTarget.consignment_number}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setInspectTarget(null)}
+                  className="text-xs font-medium text-slate-500 hover:text-slate-900 px-2 py-1 rounded hover:bg-slate-100"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => document.getElementById('modal-sec-eway')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                  className="rounded-full bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-800 px-3 py-1 transition"
+                >
+                  1. E-Way &amp; Docs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => document.getElementById('modal-sec-eway')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                  className="rounded-full bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-800 px-3 py-1 transition"
+                >
+                  2. 4-Item Checklist
+                </button>
+                <button
+                  type="button"
+                  onClick={() => document.getElementById('modal-sec-eway')?.parentElement?.scrollTo({ top: 9999, behavior: 'smooth' })}
+                  className="rounded-full bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-800 px-3 py-1 transition"
+                >
+                  3. Shipments &amp; Approve
+                </button>
+              </div>
+            </div>
 
             {/* E-Way Bill Documents */}
-            <div className="text-xs text-slate-600 space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <div id="modal-sec-eway" className="text-xs text-slate-600 space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span>E-Way Bill: <b>{inspectTarget.eway_bill_no || (inspectTarget.eway_bill_documents?.[0]?.document_number) || 'Missing'}</b></span>
                 {inspectTarget.eway_bill_drive_id && !inspectTarget.eway_bill_drive_id.startsWith('media-') && (
