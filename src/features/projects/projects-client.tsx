@@ -38,7 +38,37 @@ export function ProjectsClient({
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [editPName, setEditPName] = useState('');
   const [editPCode, setEditPCode] = useState('');
+  const [editWhName, setEditWhName] = useState('');
+  const [editWhUrl, setEditWhUrl] = useState('');
+  const [editWhLat, setEditWhLat] = useState('');
+  const [editWhLng, setEditWhLng] = useState('');
+  const [resolvingWh, setResolvingWh] = useState(false);
   const [savingProject, setSavingProject] = useState(false);
+
+  async function resolveWhMapUrl(url: string) {
+    setEditWhUrl(url);
+    const direct = url.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+    if (direct) {
+      setEditWhLat(direct[1]);
+      setEditWhLng(direct[2]);
+      return;
+    }
+    if (!url.startsWith('http')) return;
+    setResolvingWh(true);
+    try {
+      const res = await fetch(`/api/resolve-map-url?url=${encodeURIComponent(url)}`);
+      const d = (await res.json()) as { lat?: number; lng?: number };
+      if (d.lat != null && d.lng != null) {
+        setEditWhLat(String(d.lat));
+        setEditWhLng(String(d.lng));
+        toast.success('Coordinates resolved from Google Maps URL');
+      }
+    } catch {
+      // ignore
+    } finally {
+      setResolvingWh(false);
+    }
+  }
 
   async function handleSaveProject(e: React.FormEvent) {
     e.preventDefault();
@@ -48,6 +78,9 @@ export function ProjectsClient({
       id: editingProject.id,
       name: editPName,
       code: editPCode,
+      warehouse_name: editWhName.trim() || undefined,
+      warehouse_latitude: editWhLat.trim() ? Number(editWhLat.trim()) : null,
+      warehouse_longitude: editWhLng.trim() ? Number(editWhLng.trim()) : null,
     });
     setSavingProject(false);
     if (res.error) {
@@ -326,6 +359,72 @@ export function ProjectsClient({
                   onChange={(e) => setEditPCode(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900"
                 />
+              </div>
+              <div className="border-t border-slate-200 pt-3 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Warehouse Location (Optional)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!navigator.geolocation) {
+                        toast.error('Geolocation not supported');
+                        return;
+                      }
+                      navigator.geolocation.getCurrentPosition(
+                        (pos) => {
+                          setEditWhLat(pos.coords.latitude.toFixed(6));
+                          setEditWhLng(pos.coords.longitude.toFixed(6));
+                          if (!editWhName.trim()) setEditWhName('Project Warehouse');
+                          toast.success('Current location filled');
+                        },
+                        (err) => toast.error(err.message)
+                      );
+                    }}
+                    className="text-[11px] font-semibold text-amber-700 hover:underline"
+                  >
+                    Use My Location
+                  </button>
+                </div>
+                <input
+                  placeholder="Warehouse Name (e.g. Prayagraj Central Hub)"
+                  value={editWhName}
+                  onChange={(e) => setEditWhName(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900"
+                />
+                <input
+                  placeholder="Paste Google Maps URL (auto-resolves lat/lng)"
+                  value={editWhUrl}
+                  onChange={(e) => void resolveWhMapUrl(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900"
+                />
+                {resolvingWh && (
+                  <p className="text-[11px] text-amber-700">Resolving Google Maps URL...</p>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    placeholder="Latitude"
+                    value={editWhLat}
+                    onChange={(e) => setEditWhLat(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 font-mono text-xs text-slate-900"
+                  />
+                  <input
+                    placeholder="Longitude"
+                    value={editWhLng}
+                    onChange={(e) => setEditWhLng(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 font-mono text-xs text-slate-900"
+                  />
+                </div>
+                {editWhLat && editWhLng && !Number.isNaN(Number(editWhLat)) && !Number.isNaN(Number(editWhLng)) && (
+                  <div className="overflow-hidden rounded-lg border border-slate-200 h-40">
+                    <iframe
+                      title="Warehouse Location Preview"
+                      className="h-full w-full"
+                      src={`https://www.openstreetmap.org/export/embed.html?bbox=${Number(editWhLng) - 0.01},${Number(editWhLat) - 0.01},${Number(editWhLng) + 0.01},${Number(editWhLat) + 0.01}&layer=mapnik&marker=${Number(editWhLat)},${Number(editWhLng)}`}
+                    />
+                  </div>
+                )}
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button

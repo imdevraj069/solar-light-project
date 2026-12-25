@@ -70,6 +70,9 @@ export async function updateProjectAction(formData: {
   id: string;
   name: string;
   code: string;
+  warehouse_name?: string;
+  warehouse_latitude?: number | null;
+  warehouse_longitude?: number | null;
 }) {
   const session = await requireAdmin();
   const parsed = projectSchema.safeParse(formData);
@@ -83,6 +86,9 @@ export async function updateProjectAction(formData: {
     .update({
       name: parsed.data.name.trim(),
       code: parsed.data.code.trim().toUpperCase(),
+      warehouse_name: parsed.data.warehouse_name?.trim() || null,
+      warehouse_latitude: parsed.data.warehouse_latitude ?? null,
+      warehouse_longitude: parsed.data.warehouse_longitude ?? null,
     })
     .eq('id', formData.id)
     .select()

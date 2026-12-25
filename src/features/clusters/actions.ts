@@ -101,5 +101,26 @@ export async function finalizeClusterAction(clusterId: string) {
   });
 
   revalidatePath('/admin/clusters');
+  revalidatePath('/admin/locations');
+  return { success: true };
+}
+
+export async function deleteClusterAction(clusterId: string) {
+  const session = await requireAdmin();
+  const supabase = await createClient();
+
+  await supabase.from('cluster_locations').delete().eq('cluster_id', clusterId);
+  const { error } = await supabase.from('clusters').delete().eq('id', clusterId);
+  if (error) return { error: error.message };
+
+  await supabase.from('audit_logs').insert({
+    actor_id: session.userId,
+    action: 'DELETE_CLUSTER',
+    entity_type: 'cluster',
+    entity_id: clusterId,
+  });
+
+  revalidatePath('/admin/clusters');
+  revalidatePath('/admin/locations');
   return { success: true };
 }
