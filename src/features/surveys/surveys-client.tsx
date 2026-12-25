@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Search,
   Eye,
@@ -10,6 +11,8 @@ import {
   Trash2,
   X,
   ExternalLink,
+  Upload,
+  Loader2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Project, Village, Survey, SurveyMedia, Profile, ProjectAgent } from '@/types/database';
@@ -36,6 +39,7 @@ export function SurveysClient({
   assignments,
   isSuperAdmin,
 }: SurveysClientProps) {
+  const router = useRouter();
   const [search, setSearch] = useState('');
   const [projectFilter, setProjectFilter] = useState('all');
   const [agentFilter, setAgentFilter] = useState('all');
@@ -46,6 +50,8 @@ export function SurveysClient({
   const [suggestedLat, setSuggestedLat] = useState('');
   const [suggestedLng, setSuggestedLng] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [deletingIds, setDeletingIds] = useState<Record<string, boolean>>({});
   const [editMode, setEditMode] = useState(false);
   const [editForm, setEditForm] = useState({
     pole_id: '',
@@ -182,6 +188,7 @@ export function SurveysClient({
             const vil = villages.find((v) => v.id === s.village_id);
             const ag = agents.find((a) => a.id === s.agent_id);
             const driveId = getDriveId(s);
+            const isDeleting = Boolean(deletingIds[s.id]);
             const statusClass =
               s.review_status === 'approved'
                 ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
@@ -195,8 +202,19 @@ export function SurveysClient({
             return (
               <div
                 key={s.id}
-                className="group rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm hover:shadow-md transition flex flex-col"
+                aria-busy={isDeleting}
+                className={`relative group rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm hover:shadow-md transition flex flex-col ${
+                  isDeleting ? 'pointer-events-none opacity-50' : ''
+                }`}
               >
+                {isDeleting && (
+                  <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/70 backdrop-blur-[1px]">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-1 text-xs font-semibold text-white shadow">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Deleting...
+                    </span>
+                  </div>
+                )}
                 <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden">
                   {driveId ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -289,19 +307,135 @@ export function SurveysClient({
                   alt={selectedSurvey.pole_id}
                   className="w-full max-h-80 object-contain rounded-xl bg-slate-50 border border-slate-200"
                 />
-                <a
-                  href={`https://drive.google.com/file/d/${getDriveId(selectedSurvey)}/view`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-amber-700 hover:underline"
-                >
-                  Open full-resolution in Google Drive
-                  <ExternalLink className="h-3 w-3" />
-                </a>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <a
+                    href={`https://drive.google.com/file/d/${getDriveId(selectedSurvey)}/view`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs text-amber-700 hover:underline"
+                  >
+                    Open full-resolution in Google Drive
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                  <label
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 px-3 py-1.5 text-xs font-semibold text-amber-800 ${
+                      uploadingPhoto ? 'pointer-events-none opacity-60' : ''
+                    }`}
+                  >
+                    {uploadingPhoto ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Uploading...
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="h-3.5 w-3.5" />
+                        Replace Photo
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={uploadingPhoto}
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        setUploadingPhoto(true);
+                        try {
+                          const fd = new FormData();
+                          fd.append('survey_id', selectedSurvey.id);
+                          fd.append('file', f);
+                          const res = await fetch('/api/admin/surveys/upload-photo', {
+                            method: 'POST',
+                            body: fd,
+                          });
+                          const data = (await res.json()) as {
+                            drive_file_id?: string;
+                            error?: string;
+                          };
+                          if (!res.ok || !data.drive_file_id) {
+                            toast.error(data.error || 'Upload failed');
+                            return;
+                          }
+                          setSelectedSurvey({
+                            ...selectedSurvey,
+                            survey_media: [{ drive_file_id: data.drive_file_id, thumbnail_drive_file_id: null }],
+                          });
+                          toast.success('Photo replaced on Google Drive');
+                          router.refresh();
+                        } catch {
+                          toast.error('Upload failed');
+                        } finally {
+                          setUploadingPhoto(false);
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
-                No Google Drive photo linked yet.
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center space-y-3">
+                <p className="text-xs text-slate-500">
+                  No Google Drive photo linked yet.
+                </p>
+                <label
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white ${
+                    uploadingPhoto ? 'pointer-events-none opacity-60' : ''
+                  }`}
+                >
+                  {uploadingPhoto ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Uploading...
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="h-3.5 w-3.5" />
+                      Add Photo
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={uploadingPhoto}
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      setUploadingPhoto(true);
+                      try {
+                        const fd = new FormData();
+                        fd.append('survey_id', selectedSurvey.id);
+                        fd.append('file', f);
+                        const res = await fetch('/api/admin/surveys/upload-photo', {
+                          method: 'POST',
+                          body: fd,
+                        });
+                        const data = (await res.json()) as {
+                          drive_file_id?: string;
+                          error?: string;
+                        };
+                        if (!res.ok || !data.drive_file_id) {
+                          toast.error(data.error || 'Upload failed');
+                          return;
+                        }
+                        setSelectedSurvey({
+                          ...selectedSurvey,
+                          survey_media: [{ drive_file_id: data.drive_file_id, thumbnail_drive_file_id: null }],
+                        });
+                        toast.success('Photo uploaded to Google Drive');
+                        router.refresh();
+                      } catch {
+                        toast.error('Upload failed');
+                      } finally {
+                        setUploadingPhoto(false);
+                        e.target.value = '';
+                      }
+                    }}
+                  />
+                </label>
               </div>
             )}
 
@@ -492,22 +626,38 @@ export function SurveysClient({
 
             <div className="flex flex-wrap gap-2 justify-end">
               <button
-                disabled={submitting}
+                disabled={submitting || Boolean(deletingIds[selectedSurvey.id])}
                 onClick={async () => {
                   if (!confirm(`Delete survey ${selectedSurvey.pole_id}?`)) return;
+                  const targetId = selectedSurvey.id;
+                  setDeletingIds((prev) => ({ ...prev, [targetId]: true }));
                   setSubmitting(true);
-                  const res = await deleteSurveyAction(selectedSurvey.id);
-                  setSubmitting(false);
-                  if (res.error) toast.error(res.error);
-                  else {
-                    toast.success('Survey deleted');
-                    setSelectedSurvey(null);
+                  try {
+                    const res = await deleteSurveyAction(targetId);
+                    if (res.error) toast.error(res.error);
+                    else {
+                      toast.success('Survey deleted');
+                      setSelectedSurvey(null);
+                      router.refresh();
+                    }
+                  } finally {
+                    setSubmitting(false);
+                    setDeletingIds((prev) => ({ ...prev, [targetId]: false }));
                   }
                 }}
-                className="mr-auto inline-flex items-center gap-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white px-3 py-2 text-xs font-medium"
+                className="mr-auto inline-flex items-center gap-1.5 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-60 text-white px-3 py-2 text-xs font-medium"
               >
-                <Trash2 className="h-4 w-4" />
-                Delete Survey
+                {deletingIds[selectedSurvey.id] ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Deleting...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="h-4 w-4" />
+                    Delete Survey
+                  </>
+                )}
               </button>
               <button
                 disabled={submitting}
