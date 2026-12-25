@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
     if (prevLat !== null && prevLng !== null && prevTs !== null && Number.isFinite(ts)) {
       const dist = haversineMeters(prevLat, prevLng, p.latitude, p.longitude);
       const elapsedSec = Math.abs(ts - prevTs) / 1000;
-      if (dist < 5 && elapsedSec < 60) {
+      if (dist <= 100) {
         return false;
       }
     }
