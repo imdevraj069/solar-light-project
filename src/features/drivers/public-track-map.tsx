@@ -71,14 +71,17 @@ export function PublicTrackMap({
   );
   const [checkpoints, setCheckpoints] =
     useState<CheckpointItem[]>(initialCheckpoints);
+  const [tripStatus, setTripStatus] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const isCompleted = tripStatus === 'completed';
   const mapRef = useRef<HTMLDivElement | null>(null);
   const leafletMapRef = useRef<import('leaflet').Map | null>(null);
 
   useEffect(() => {
+    if (isCompleted) return;
     const id = window.setInterval(() => setNowMs(Date.now()), 5000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [isCompleted]);
 
   const pushPoint = useCallback(
     (lat: number, lng: number, timestamp: string, source: string) => {
@@ -114,6 +117,9 @@ export function PublicTrackMap({
       fetch(`/api/track/${encodeURIComponent(token)}`, { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
+          if (typeof d?.tripStatus === 'string') {
+            setTripStatus(d.tripStatus);
+          }
           if (Array.isArray(d?.checkpoints)) {
             setCheckpoints(d.checkpoints as CheckpointItem[]);
           }
@@ -140,6 +146,13 @@ export function PublicTrackMap({
         })
         .catch(() => {});
     };
+
+    // Always do one initial fetch so we pick up tripStatus & server trail immediately.
+    fetchCheckpoints();
+
+    if (isCompleted) {
+      return;
+    }
 
     const fetchLatest = () => {
       fetchCheckpoints();
@@ -228,7 +241,7 @@ export function PublicTrackMap({
       if (pollTimer) window.clearInterval(pollTimer);
       supabase.removeChannel(channel);
     };
-  }, [token, driverId, tripId, pushPoint]);
+  }, [token, driverId, tripId, isCompleted, pushPoint]);
 
   useEffect(() => {
     let cancelled = false;
@@ -341,9 +354,16 @@ export function PublicTrackMap({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-bold text-slate-900">
-                  Live Truck Stream {vehicleNumber ? `· ${vehicleNumber}` : ''}
+                  {isCompleted ? 'Trip Completed' : 'Live Truck Stream'} {vehicleNumber ? `· ${vehicleNumber}` : ''}
                 </h1>
                 {(() => {
+                  if (isCompleted) {
+                    return (
+                      <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-800">
+                        ✓ Trip Ended
+                      </span>
+                    );
+                  }
                   const ageSec = livePos
                     ? Math.max(0, Math.round((nowMs - new Date(livePos.timestamp).getTime()) / 1000))
                     : null;
@@ -376,13 +396,19 @@ export function PublicTrackMap({
                 })()}
               </div>
               <p className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
-                <Radio className="h-3.5 w-3.5 text-amber-500 animate-pulse" />
+                {isCompleted ? (
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                ) : (
+                  <Radio className="h-3.5 w-3.5 text-amber-500 animate-pulse" />
+                )}
                 {livePos
                   ? `${livePos.lat.toFixed(5)}, ${livePos.lng.toFixed(5)} · Speed: ${
                       livePos.speedMps != null ? (livePos.speedMps * 3.6).toFixed(1) : '0.0'
                     } km/h · Accuracy: ±${
                       livePos.accuracyMeters != null ? Math.round(livePos.accuracyMeters) : '—'
                     }m · Distance: ${calcDistanceKm(history).toFixed(2)} km`
+                  : isCompleted
+                  ? 'Trip has ended. No live GPS stream.'
                   : 'Listening for live GPS stream...'}
               </p>
             </div>
