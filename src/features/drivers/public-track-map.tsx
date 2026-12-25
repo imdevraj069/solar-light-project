@@ -438,9 +438,35 @@ export function PublicTrackMap({
           );
       });
 
+      // Smooth Green covered path (avoids GPS jitter zigzags): filter to meaningful >100m moves
       if (history.length > 1) {
-        const path = history.map((h) => [h.lat, h.lng] as [number, number]);
-        L.polyline(path, { color: '#10b981', weight: 4, opacity: 0.95 }).addTo(map);
+        const smoothPath: [number, number][] = [[history[0].lat, history[0].lng]];
+        for (let i = 1; i < history.length; i++) {
+          const prev = smoothPath[smoothPath.length - 1];
+          const cur = history[i];
+          if (map.distance(prev, [cur.lat, cur.lng]) >= 100 || i === history.length - 1) {
+            smoothPath.push([cur.lat, cur.lng]);
+          }
+        }
+        if (smoothPath.length > 1) {
+          L.polyline(smoothPath, { color: '#10b981', weight: 4.5, opacity: 0.95 }).addTo(map);
+        }
+      }
+
+      // Dynamic Google Maps-style blue reroute from live truck position to next uncrossed stop/destination
+      if (livePos && !isCompleted) {
+        const remainingStops = checkpoints
+          .filter((c) => !c.is_skipped && !c.is_crossed && !c.is_origin)
+          .filter((c) => !c.branch_group || c.branch_group === decidedBranch);
+        if (remainingStops.length > 0) {
+          const liveGridLat = Math.round(livePos.lat * 100) / 100;
+          const liveGridLng = Math.round(livePos.lng * 100) / 100;
+          const dynCoords: [number, number][] = [
+            [liveGridLat, liveGridLng],
+            ...remainingStops.map((c) => [c.latitude, c.longitude] as [number, number]),
+          ];
+          drawRoadPolyline(dynCoords, { color: '#2563eb', weight: 4, opacity: 0.92 });
+        }
       }
 
       if (livePos) {
