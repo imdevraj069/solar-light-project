@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { MapPin, Layers, ArrowLeftRight, X, Check } from 'lucide-react';
+import { MapPin, Layers, ArrowLeftRight, X, Check, CheckCircle2, XCircle, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Project, ProjectAgent } from '@/types/database';
 import { submitSurveyReviewAction } from '@/features/surveys/actions';
@@ -17,6 +17,7 @@ export interface MapSurveyItem {
   review_status: string;
   project_id: string | null;
   agent_id: string;
+  survey_media?: { drive_file_id: string | null; thumbnail_drive_file_id: string | null }[];
 }
 
 interface LocationsMapClientProps {
@@ -293,28 +294,107 @@ export function LocationsMapClient({
 
       {selectedSurvey && (
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="font-semibold text-slate-900">
-                {selectedSurvey.pole_id}{' '}
-                <span className="text-xs font-normal text-slate-500 capitalize">
-                  ({selectedSurvey.review_status.replace('_', ' ')})
-                </span>
-              </h3>
-              <p className="text-xs font-mono text-slate-500">
-                Current: {selectedSurvey.latitude.toFixed(6)},{' '}
-                {selectedSurvey.longitude.toFixed(6)}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {!shiftingMode && (
-                <button
-                  onClick={() => setShiftingMode(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white px-3 py-1.5 text-xs font-medium"
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              {selectedSurvey.survey_media?.[0]?.drive_file_id ? (
+                <a
+                  href={`https://drive.google.com/file/d/${selectedSurvey.survey_media[0].drive_file_id}/view`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="shrink-0 block rounded-lg overflow-hidden border border-slate-200 bg-slate-100 w-24 h-20"
+                  title="Open full image in Google Drive"
                 >
-                  <ArrowLeftRight className="h-3.5 w-3.5" />
-                  Request Shifting (Mark on Map)
-                </button>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={`https://drive.google.com/thumbnail?id=${selectedSurvey.survey_media[0].drive_file_id}&sz=w400`}
+                    alt={selectedSurvey.pole_id}
+                    className="w-full h-full object-cover"
+                  />
+                </a>
+              ) : (
+                <div className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 w-24 h-20 flex items-center justify-center text-[10px] text-slate-400">
+                  No photo
+                </div>
+              )}
+              <div>
+                <h3 className="font-semibold text-slate-900">
+                  {selectedSurvey.pole_id}{' '}
+                  <span className="text-xs font-normal text-slate-500 capitalize">
+                    ({selectedSurvey.review_status.replace('_', ' ')})
+                  </span>
+                </h3>
+                {selectedSurvey.site_name && (
+                  <p className="text-xs text-slate-600">{selectedSurvey.site_name}</p>
+                )}
+                <p className="text-xs font-mono text-slate-500">
+                  Current: {selectedSurvey.latitude.toFixed(6)},{' '}
+                  {selectedSurvey.longitude.toFixed(6)}
+                </p>
+                {selectedSurvey.survey_media?.[0]?.drive_file_id && (
+                  <a
+                    href={`https://drive.google.com/file/d/${selectedSurvey.survey_media[0].drive_file_id}/view`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] text-amber-700 hover:underline mt-1"
+                  >
+                    View full photo <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {!shiftingMode && (
+                <>
+                  <button
+                    disabled={savingShift}
+                    onClick={async () => {
+                      setSavingShift(true);
+                      const res = await submitSurveyReviewAction({
+                        survey_id: selectedSurvey.id,
+                        decision: 'approved',
+                        reason: shiftReason || 'Approved from Locations Map',
+                      });
+                      setSavingShift(false);
+                      if (res.error) toast.error(res.error);
+                      else {
+                        toast.success(`Approved ${selectedSurvey.pole_id}`);
+                        setSelectedSurvey({ ...selectedSurvey, review_status: 'approved' });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-3 py-1.5 text-xs font-medium"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Approve
+                  </button>
+                  <button
+                    disabled={savingShift}
+                    onClick={async () => {
+                      setSavingShift(true);
+                      const res = await submitSurveyReviewAction({
+                        survey_id: selectedSurvey.id,
+                        decision: 'rejected',
+                        reason: shiftReason || 'Rejected from Locations Map',
+                      });
+                      setSavingShift(false);
+                      if (res.error) toast.error(res.error);
+                      else {
+                        toast.success(`Rejected ${selectedSurvey.pole_id}`);
+                        setSelectedSurvey({ ...selectedSurvey, review_status: 'rejected' });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-50 hover:bg-red-100 border border-red-200 disabled:opacity-50 text-red-700 px-3 py-1.5 text-xs font-medium"
+                  >
+                    <XCircle className="h-3.5 w-3.5" />
+                    Reject
+                  </button>
+                  <button
+                    onClick={() => setShiftingMode(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white px-3 py-1.5 text-xs font-medium"
+                  >
+                    <ArrowLeftRight className="h-3.5 w-3.5" />
+                    Request Shifting (Mark on Map)
+                  </button>
+                </>
               )}
               <button
                 onClick={() => {
@@ -322,7 +402,7 @@ export function LocationsMapClient({
                   setShiftingMode(false);
                   setSuggestedCoords(null);
                 }}
-                className="text-slate-400 hover:text-slate-700"
+                className="text-slate-500 hover:text-slate-900"
               >
                 <X className="h-4 w-4" />
               </button>

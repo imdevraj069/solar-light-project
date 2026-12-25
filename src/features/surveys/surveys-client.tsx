@@ -157,86 +157,107 @@ export function SurveysClient({
         </select>
       </div>
 
-      {/* Table */}
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
-              <tr>
-                <th className="px-4 py-3">Pole ID</th>
-                <th className="px-4 py-3">Project / Village</th>
-                <th className="px-4 py-3">Agent</th>
-                <th className="px-4 py-3">Coordinates</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Inspect</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="px-4 py-8 text-center text-slate-500"
-                  >
-                    No matching surveys found.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((s) => {
-                  const effectiveProjectId =
-                    s.project_id ??
-                    assignments.find((a) => a.agent_id === s.agent_id)?.project_id;
-                  const proj = projects.find((p) => p.id === effectiveProjectId);
-                  const vil = villages.find((v) => v.id === s.village_id);
-                  const ag = agents.find((a) => a.id === s.agent_id);
-                  return (
-                    <tr key={s.id} className="hover:bg-slate-50">
-                      <td className="px-4 py-3 font-medium text-slate-900">
-                        {s.pole_id}
-                        {s.site_name && (
-                          <p className="text-xs text-slate-500 font-normal">
-                            {s.site_name}
-                          </p>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-slate-700">
-                        <p>{proj?.name ?? '—'}</p>
-                        <p className="text-xs text-slate-500">
-                          {vil?.name ?? '—'}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 text-slate-700">
-                        {ag?.full_name ?? 'Agent'}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-500">
-                        {s.latitude.toFixed(5)}, {s.longitude.toFixed(5)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs text-slate-800 capitalize">
-                          {s.review_status.replace('_', ' ')}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => setSelectedSurvey(s)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-amber-400 hover:bg-slate-100"
-                        >
-                          <Eye className="h-3.5 w-3.5" />
-                          Review
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+      {/* E-Commerce Style Card Grid */}
+      {filtered.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 bg-white px-4 py-12 text-center text-sm text-slate-500">
+          No matching surveys found.
         </div>
-      </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {filtered.map((s) => {
+            const effectiveProjectId =
+              s.project_id ??
+              assignments.find((a) => a.agent_id === s.agent_id)?.project_id;
+            const proj = projects.find((p) => p.id === effectiveProjectId);
+            const vil = villages.find((v) => v.id === s.village_id);
+            const ag = agents.find((a) => a.id === s.agent_id);
+            const driveId = getDriveId(s);
+            const statusClass =
+              s.review_status === 'approved'
+                ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                : s.review_status === 'rejected'
+                ? 'bg-red-100 text-red-800 border-red-200'
+                : s.review_status === 'shifting_requested'
+                ? 'bg-purple-100 text-purple-800 border-purple-200'
+                : s.review_status === 'under_review'
+                ? 'bg-blue-100 text-blue-800 border-blue-200'
+                : 'bg-amber-100 text-amber-800 border-amber-200';
+            return (
+              <div
+                key={s.id}
+                className="group rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm hover:shadow-md transition flex flex-col"
+              >
+                <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden">
+                  {driveId ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={`https://drive.google.com/thumbnail?id=${driveId}&sz=w600`}
+                      alt={s.pole_id}
+                      loading="lazy"
+                      className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-xs text-slate-400">
+                      No photo
+                    </div>
+                  )}
+                  <span
+                    className={`absolute top-2.5 right-2.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize shadow-sm ${statusClass}`}
+                  >
+                    {s.review_status.replace('_', ' ')}
+                  </span>
+                </div>
+
+                <div className="p-3.5 flex-1 flex flex-col gap-2">
+                  <div>
+                    <h3 className="font-semibold text-slate-900 text-sm truncate">
+                      {s.pole_id}
+                    </h3>
+                    <p className="text-xs text-slate-500 truncate">
+                      {s.site_name || vil?.name || 'Unnamed site'}
+                    </p>
+                  </div>
+
+                  <div className="space-y-1 text-xs text-slate-600">
+                    <p className="truncate">
+                      <span className="text-slate-400">Project:</span>{' '}
+                      <span className="font-medium text-slate-800">{proj?.name ?? '—'}</span>
+                    </p>
+                    <p className="truncate">
+                      <span className="text-slate-400">Village:</span>{' '}
+                      <span>{vil?.name ?? '—'}</span>
+                    </p>
+                    <p className="truncate">
+                      <span className="text-slate-400">Agent:</span>{' '}
+                      <span>{ag?.full_name ?? 'Agent'}</span>
+                    </p>
+                    <p className="font-mono text-[11px] text-slate-500 truncate">
+                      {s.latitude.toFixed(5)}, {s.longitude.toFixed(5)}
+                    </p>
+                  </div>
+
+                  <div className="mt-auto pt-2 flex items-center justify-between gap-2 border-t border-slate-100">
+                    <span className="text-[11px] font-medium text-slate-500">
+                      {s.recommended_wattage ? `${s.recommended_wattage}` : '—'}
+                    </span>
+                    <button
+                      onClick={() => setSelectedSurvey(s)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white transition"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      Review
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Review Modal */}
       {selectedSurvey && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold text-slate-900">
@@ -262,7 +283,7 @@ export function SurveysClient({
                   href={`https://drive.google.com/file/d/${getDriveId(selectedSurvey)}/view`}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-amber-400 hover:underline"
+                  className="inline-flex items-center gap-1 text-xs text-amber-700 hover:underline"
                 >
                   Open full-resolution in Google Drive
                   <ExternalLink className="h-3 w-3" />
@@ -303,8 +324,8 @@ export function SurveysClient({
                 selectedSurvey.suggested_latitude != null &&
                 selectedSurvey.suggested_longitude != null && (
                   <div className="col-span-2">
-                    <span className="text-purple-400">Suggested Shift:</span>{' '}
-                    <span className="text-purple-300 font-mono">
+                    <span className="text-purple-700 font-medium">Suggested Shift:</span>{' '}
+                    <span className="text-purple-800 font-mono">
                       {selectedSurvey.suggested_latitude},{' '}
                       {selectedSurvey.suggested_longitude}
                     </span>
@@ -325,6 +346,16 @@ export function SurveysClient({
                 onChange={(e) => setSuggestedLng(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-500 focus:border-purple-500 focus:outline-none"
               />
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+              <span>Or pick the new location visually on the map:</span>
+              <a
+                href="/admin/locations"
+                className="font-semibold text-purple-700 hover:underline"
+              >
+                Open Locations Map →
+              </a>
             </div>
 
             <textarea
@@ -359,7 +390,7 @@ export function SurveysClient({
               <button
                 disabled={submitting}
                 onClick={() => handleReview('rejected')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-400 border border-red-500/30 px-3 py-2 text-xs font-medium"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 px-3 py-2 text-xs font-medium"
               >
                 <XCircle className="h-4 w-4" />
                 Reject
@@ -367,7 +398,7 @@ export function SurveysClient({
               <button
                 disabled={submitting}
                 onClick={() => handleReview('shifting_requested')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 px-3 py-2 text-xs font-medium"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 px-3 py-2 text-xs font-medium"
               >
                 <ArrowLeftRight className="h-4 w-4" />
                 Request Shifting
@@ -375,7 +406,7 @@ export function SurveysClient({
               <button
                 disabled={submitting}
                 onClick={() => handleReview('approved')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-4 py-2 text-xs font-semibold"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-xs font-semibold"
               >
                 <CheckCircle2 className="h-4 w-4" />
                 Approve

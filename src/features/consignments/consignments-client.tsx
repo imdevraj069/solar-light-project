@@ -259,23 +259,27 @@ export function ConsignmentsClient({
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
-                        {['submitted', 'resubmission_requested'].includes(c.status) && (
-                          <button
-                            onClick={() => {
-                              setDriverId(c.driver_id || drivers[0]?.id || '');
-                              setVehicleNo(c.vehicle_number ?? '');
-                              const ov: Record<string, string> = {};
-                              for (const tr of c.trips ?? []) {
-                                ov[tr.id] = tr.driver_id || drivers[0]?.id || '';
-                              }
-                              setDriverOverrides(ov);
-                              setInspectTarget(c);
-                            }}
-                            className="px-3 py-1 rounded bg-emerald-600 text-white font-medium"
-                          >
-                            Verify &amp; Dispatch
-                          </button>
-                        )}
+                        <button
+                          onClick={() => {
+                            setDriverId(c.driver_id || drivers[0]?.id || '');
+                            setVehicleNo(c.vehicle_number ?? '');
+                            const ov: Record<string, string> = {};
+                            for (const tr of c.trips ?? []) {
+                              ov[tr.id] = tr.driver_id || drivers[0]?.id || '';
+                            }
+                            setDriverOverrides(ov);
+                            setInspectTarget(c);
+                          }}
+                          className={
+                            ['submitted', 'resubmission_requested'].includes(c.status)
+                              ? 'px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs'
+                              : 'px-3 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-medium text-xs'
+                          }
+                        >
+                          {['submitted', 'resubmission_requested'].includes(c.status)
+                            ? 'Verify & Dispatch'
+                            : 'View Details'}
+                        </button>
                       </div>
                     </div>
                     {activeTrips.length > 0 && (
