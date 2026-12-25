@@ -35,6 +35,15 @@ export default async function DriversPage() {
       ? activeCons[0]?.consignment_number ?? null
       : activeCons?.consignment_number ?? null;
     const completedCount = dTrips.filter((tr) => tr.status === 'completed').length;
+    const tripHistory = dTrips.map((tr) => ({
+      id: tr.id,
+      vehicle_number: tr.vehicle_number,
+      status: tr.status,
+      created_at: tr.created_at,
+      consignment_number: Array.isArray(tr.consignments)
+        ? tr.consignments[0]?.consignment_number ?? null
+        : tr.consignments?.consignment_number ?? null,
+    }));
     return {
       driver_id: t.driver_id,
       vehicle_number: t.vehicle_number,
@@ -50,6 +59,7 @@ export default async function DriversPage() {
       active_trip_status: active?.status ?? null,
       active_consignment_number: consNum,
       completed_trips_count: completedCount,
+      trip_history: tripHistory,
     };
   });
 

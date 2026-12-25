@@ -32,6 +32,13 @@ export interface DriverRow {
   active_trip_status?: string | null;
   active_consignment_number?: string | null;
   completed_trips_count?: number;
+  trip_history?: Array<{
+    id: string;
+    vehicle_number: string | null;
+    status: string;
+    created_at: string;
+    consignment_number: string | null;
+  }>;
 }
 
 export function DriversClient({
@@ -50,6 +57,7 @@ export function DriversClient({
 
   // Route & Checkpoints Modal
   const [routeDriver, setRouteDriver] = useState<DriverRow | null>(null);
+  const [historyDriver, setHistoryDriver] = useState<DriverRow | null>(null);
   const [cpType, setCpType] = useState<'origin' | 'checkpoint' | 'destination'>('origin');
   const [cpName, setCpName] = useState('');
   const [gmapUrl, setGmapUrl] = useState('');
@@ -311,9 +319,13 @@ export function DriversClient({
                           </span>
                         )}
                         {(d.completed_trips_count ?? 0) > 0 && (
-                          <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">
-                            {d.completed_trips_count} completed
-                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setHistoryDriver(d)}
+                            className="rounded-full border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 text-[10px] font-semibold text-blue-700"
+                          >
+                            {d.completed_trips_count} completed · View History
+                          </button>
                         )}
                       </div>
                     </td>
@@ -423,6 +435,65 @@ export function DriversClient({
           </table>
         </div>
       </div>
+
+      {historyDriver && (
+        <div
+          onClick={() => setHistoryDriver(null)}
+          className="fixed inset-0 z-50 flex justify-end bg-slate-900/40"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md h-full bg-white shadow-xl border-l border-slate-200 p-6 flex flex-col gap-4"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  Trip History · {historyDriver.full_name}
+                </h3>
+                <p className="text-xs text-slate-500">{historyDriver.email}</p>
+              </div>
+              <button
+                onClick={() => setHistoryDriver(null)}
+                className="text-slate-500 hover:text-slate-900"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 text-xs">
+              {(historyDriver.trip_history ?? []).length === 0 ? (
+                <p className="py-8 text-center text-slate-500">No trips recorded yet.</p>
+              ) : (
+                (historyDriver.trip_history ?? []).map((tr) => (
+                  <div key={tr.id} className="py-3 flex items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-slate-900">
+                        {tr.consignment_number ?? 'Consignment'}{' '}
+                        <span className="font-normal text-slate-500">· {tr.vehicle_number ?? '-'}</span>
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {new Date(tr.created_at).toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold capitalize text-slate-700">
+                        {tr.status}
+                      </span>
+                      <a
+                        href={`/track/${historyDriver.tracking_token}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-amber-700 hover:underline font-medium"
+                      >
+                        Track
+                      </a>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {routeDriver && (
         <div
