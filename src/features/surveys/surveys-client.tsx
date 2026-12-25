@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Project, Village, Survey, SurveyMedia, Profile, ProjectAgent } from '@/types/database';
-import { submitSurveyReviewAction, deleteSurveyAction } from './actions';
+import { submitSurveyReviewAction, deleteSurveyAction, updateSurveyDetailsAction } from './actions';
 
 export interface SurveyWithRelations extends Survey {
   survey_media?: Pick<SurveyMedia, 'drive_file_id' | 'thumbnail_drive_file_id'>[];
@@ -46,6 +46,16 @@ export function SurveysClient({
   const [suggestedLat, setSuggestedLat] = useState('');
   const [suggestedLng, setSuggestedLng] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [editForm, setEditForm] = useState({
+    pole_id: '',
+    site_name: '',
+    latitude: '',
+    longitude: '',
+    recommended_wattage: '',
+    shading_status: '',
+    remarks: '',
+  });
 
   const filtered = surveys.filter((s) => {
     if (projectFilter !== 'all' && s.project_id !== projectFilter) return false;
@@ -295,42 +305,156 @@ export function SurveysClient({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
-              <div>
-                <span className="text-slate-500">Coordinates:</span>{' '}
-                <span className="text-slate-800 font-mono">
-                  {selectedSurvey.latitude}, {selectedSurvey.longitude}
-                </span>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-700">Survey Details</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!editMode) {
+                      setEditForm({
+                        pole_id: selectedSurvey.pole_id,
+                        site_name: selectedSurvey.site_name ?? '',
+                        latitude: String(selectedSurvey.latitude),
+                        longitude: String(selectedSurvey.longitude),
+                        recommended_wattage: selectedSurvey.recommended_wattage ?? '',
+                        shading_status: selectedSurvey.shading_status ?? '',
+                        remarks: selectedSurvey.remarks ?? '',
+                      });
+                    }
+                    setEditMode(!editMode);
+                  }}
+                  className="text-xs font-semibold text-amber-700 hover:underline"
+                >
+                  {editMode ? 'Cancel Edit' : 'Edit Details'}
+                </button>
               </div>
-              <div>
-                <span className="text-slate-500">Wattage:</span>{' '}
-                <span className="text-slate-800">
-                  {selectedSurvey.recommended_wattage ?? '—'}
-                </span>
-              </div>
-              <div>
-                <span className="text-slate-500">Shading:</span>{' '}
-                <span className="text-slate-800">
-                  {selectedSurvey.shading_status ?? '—'}
-                </span>
-              </div>
-              <div>
-                <span className="text-slate-500">Remarks:</span>{' '}
-                <span className="text-slate-800">
-                  {selectedSurvey.remarks ?? '—'}
-                </span>
-              </div>
-              {selectedSurvey.review_status === 'shifting_requested' &&
-                selectedSurvey.suggested_latitude != null &&
-                selectedSurvey.suggested_longitude != null && (
-                  <div className="col-span-2">
-                    <span className="text-purple-700 font-medium">Suggested Shift:</span>{' '}
-                    <span className="text-purple-800 font-mono">
-                      {selectedSurvey.suggested_latitude},{' '}
-                      {selectedSurvey.suggested_longitude}
+              {editMode ? (
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <input
+                    placeholder="Pole ID"
+                    value={editForm.pole_id}
+                    onChange={(e) => setEditForm({ ...editForm, pole_id: e.target.value })}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+                  />
+                  <input
+                    placeholder="Site Name"
+                    value={editForm.site_name}
+                    onChange={(e) => setEditForm({ ...editForm, site_name: e.target.value })}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+                  />
+                  <input
+                    placeholder="Latitude"
+                    value={editForm.latitude}
+                    onChange={(e) => setEditForm({ ...editForm, latitude: e.target.value })}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-slate-900"
+                  />
+                  <input
+                    placeholder="Longitude"
+                    value={editForm.longitude}
+                    onChange={(e) => setEditForm({ ...editForm, longitude: e.target.value })}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-slate-900"
+                  />
+                  <input
+                    placeholder="Wattage"
+                    value={editForm.recommended_wattage}
+                    onChange={(e) => setEditForm({ ...editForm, recommended_wattage: e.target.value })}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+                  />
+                  <input
+                    placeholder="Shading"
+                    value={editForm.shading_status}
+                    onChange={(e) => setEditForm({ ...editForm, shading_status: e.target.value })}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+                  />
+                  <input
+                    placeholder="Remarks"
+                    value={editForm.remarks}
+                    onChange={(e) => setEditForm({ ...editForm, remarks: e.target.value })}
+                    className="col-span-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+                  />
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={async () => {
+                      const lat = Number(editForm.latitude);
+                      const lng = Number(editForm.longitude);
+                      if (!editForm.pole_id.trim() || Number.isNaN(lat) || Number.isNaN(lng)) {
+                        toast.error('Valid Pole ID, Latitude, and Longitude are required');
+                        return;
+                      }
+                      setSubmitting(true);
+                      const res = await updateSurveyDetailsAction({
+                        survey_id: selectedSurvey.id,
+                        pole_id: editForm.pole_id,
+                        site_name: editForm.site_name,
+                        latitude: lat,
+                        longitude: lng,
+                        recommended_wattage: editForm.recommended_wattage,
+                        shading_status: editForm.shading_status,
+                        remarks: editForm.remarks,
+                      });
+                      setSubmitting(false);
+                      if (res.error) toast.error(res.error);
+                      else {
+                        toast.success('Survey details updated');
+                        setSelectedSurvey({
+                          ...selectedSurvey,
+                          pole_id: editForm.pole_id.trim(),
+                          site_name: editForm.site_name.trim() || null,
+                          latitude: lat,
+                          longitude: lng,
+                          recommended_wattage: editForm.recommended_wattage.trim() || null,
+                          shading_status: editForm.shading_status.trim() || null,
+                          remarks: editForm.remarks.trim() || null,
+                        });
+                        setEditMode(false);
+                      }
+                    }}
+                    className="col-span-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-semibold py-1.5"
+                  >
+                    {submitting ? 'Saving...' : 'Save Details'}
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <span className="text-slate-500">Coordinates:</span>{' '}
+                    <span className="text-slate-800 font-mono">
+                      {selectedSurvey.latitude}, {selectedSurvey.longitude}
                     </span>
                   </div>
-                )}
+                  <div>
+                    <span className="text-slate-500">Wattage:</span>{' '}
+                    <span className="text-slate-800">
+                      {selectedSurvey.recommended_wattage ?? '—'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Shading:</span>{' '}
+                    <span className="text-slate-800">
+                      {selectedSurvey.shading_status ?? '—'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Remarks:</span>{' '}
+                    <span className="text-slate-800">
+                      {selectedSurvey.remarks ?? '—'}
+                    </span>
+                  </div>
+                  {selectedSurvey.review_status === 'shifting_requested' &&
+                    selectedSurvey.suggested_latitude != null &&
+                    selectedSurvey.suggested_longitude != null && (
+                      <div className="col-span-2">
+                        <span className="text-purple-700 font-medium">Suggested Shift:</span>{' '}
+                        <span className="text-purple-800 font-mono">
+                          {selectedSurvey.suggested_latitude},{' '}
+                          {selectedSurvey.suggested_longitude}
+                        </span>
+                      </div>
+                    )}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2">
