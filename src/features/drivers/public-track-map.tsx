@@ -71,6 +71,9 @@ export function PublicTrackMap({
   const [livePos, setLivePos] = useState<TrackPoint | null>(() =>
     history.length > 0 ? history[history.length - 1] : null
   );
+  const [sampledPath, setSampledPath] = useState<Array<[number, number]>>([]);
+  const [roadDistanceKm, setRoadDistanceKm] = useState<number | null>(null);
+  const osrmDistCacheRef = useRef<Map<string, number>>(new Map());
   const [checkpoints, setCheckpoints] =
     useState<CheckpointItem[]>(initialCheckpoints);
   const [tripStatus, setTripStatus] = useState<string | null>(null);
@@ -138,6 +141,9 @@ export function PublicTrackMap({
           }
           if (Array.isArray(d?.checkpoints)) {
             setCheckpoints(d.checkpoints as CheckpointItem[]);
+          }
+          if (Array.isArray(d?.sampledPath) && d.sampledPath.length > 0) {
+            setSampledPath(d.sampledPath as Array<[number, number]>);
           }
           if (!seededServerRef.current && Array.isArray(d?.recentPoints) && d.recentPoints.length > 0) {
             seededServerRef.current = true;
@@ -313,13 +319,16 @@ export function PublicTrackMap({
 
       const drawRoadPolyline = (
         coords: [number, number][],
-        opts: import('leaflet').PolylineOptions
+        opts: import('leaflet').PolylineOptions,
+        onDistanceKm?: (km: number) => void
       ) => {
         if (coords.length < 2) return;
         const key = coords.map(([la, ln]) => `${la.toFixed(4)},${ln.toFixed(4)}`).join(';');
         const cached = osrmCacheRef.current.get(key);
         if (cached) {
           L.polyline(cached, opts).addTo(map);
+          const cachedDist = osrmDistCacheRef.current.get(key);
+          if (onDistanceKm && typeof cachedDist === 'number') onDistanceKm(cachedDist);
           return;
         }
         // Draw immediately as placeholder, then snap to real road via OSRM
@@ -327,10 +336,18 @@ export function PublicTrackMap({
         const query = coords.map(([la, ln]) => `${ln},${la}`).join(';');
         fetch(`https://router.project-osrm.org/route/v1/driving/${query}?overview=full&geometries=geojson`)
           .then((r) => (r.ok ? r.json() : null))
-          .then((data: { routes?: Array<{ geometry?: { coordinates?: [number, number][] } }> } | null) => {
-            const road = data?.routes?.[0]?.geometry?.coordinates?.map(
+          .then((data: { routes?: Array<{ distance?: number; geometry?: { coordinates?: [number, number][] } }> } | null) => {
+            const firstRoute = data?.routes?.[0];
+            const road = firstRoute?.geometry?.coordinates?.map(
               ([ln, la]) => [la, ln] as [number, number]
             );
+            if (typeof firstRoute?.distance === 'number') {
+              const km = firstRoute.distance / 1000;
+              osrmDistCacheRef.current.set(key, km);
+              if (onDistanceKm && !cancelled && leafletMapRef.current === map) {
+                onDistanceKm(km);
+              }
+            }
             if (road && road.length > 1) {
               osrmCacheRef.current.set(key, road);
               if (!cancelled && leafletMapRef.current === map) {
@@ -415,19 +432,32 @@ export function PublicTrackMap({
           );
       });
 
-      // Smooth Green covered path (avoids GPS jitter zigzags): filter to meaningful >100m moves
-      if (history.length > 1) {
-        const smoothPath: [number, number][] = [[history[0].lat, history[0].lng]];
+      // Road-snapped Green covered path from Origin -> evenly sampled DB points -> Current
+      const coveredCoords: [number, number][] = [];
+      if (sampledPath.length > 0) {
+        coveredCoords.push(...sampledPath);
+      } else if (history.length > 1) {
+        coveredCoords.push([history[0].lat, history[0].lng]);
         for (let i = 1; i < history.length; i++) {
-          const prev = smoothPath[smoothPath.length - 1];
+          const prev = coveredCoords[coveredCoords.length - 1];
           const cur = history[i];
           if (map.distance(prev, [cur.lat, cur.lng]) >= 100 || i === history.length - 1) {
-            smoothPath.push([cur.lat, cur.lng]);
+            coveredCoords.push([cur.lat, cur.lng]);
           }
         }
-        if (smoothPath.length > 1) {
-          L.polyline(smoothPath, { color: '#10b981', weight: 4.5, opacity: 0.95 }).addTo(map);
+      }
+      if (livePos) {
+        const lastCovered = coveredCoords[coveredCoords.length - 1];
+        if (!lastCovered || map.distance(lastCovered, [livePos.lat, livePos.lng]) >= 100) {
+          coveredCoords.push([livePos.lat, livePos.lng]);
         }
+      }
+      if (coveredCoords.length > 1) {
+        drawRoadPolyline(
+          coveredCoords,
+          { color: '#10b981', weight: 4.5, opacity: 0.95 },
+          (km) => setRoadDistanceKm(km)
+        );
       }
 
       // Dynamic Google Maps-style blue reroute from live truck position to next uncrossed stop/destination
@@ -704,7 +734,7 @@ export function PublicTrackMap({
               </div>
               <p className="text-[11px] text-slate-500 truncate mt-0.5">
                 {livePos
-                  ? `Speed: ${speedKmh.toFixed(1)} km/h · Distance: ${calcDistanceKm(history).toFixed(2)} km · Accuracy: ±${livePos.accuracyMeters != null ? Math.round(livePos.accuracyMeters) : '—'}m`
+                  ? `Speed: ${speedKmh.toFixed(1)} km/h · Distance: ${(roadDistanceKm ?? calcDistanceKm(history)).toFixed(2)} km · Accuracy: ±${livePos.accuracyMeters != null ? Math.round(livePos.accuracyMeters) : '—'}m`
                   : 'Listening for live GPS stream...'}
               </p>
             </div>
