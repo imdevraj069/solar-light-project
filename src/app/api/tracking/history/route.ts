@@ -202,13 +202,13 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // Mark regular uncrossed checkpoints within 2 km as crossed
+      // Mark regular uncrossed checkpoints within 15 km (covers highway bypasses) as crossed
       for (const cp of list) {
         if (cp.is_crossed || cp.is_skipped) continue;
         if (cp.branch_group && decidedBranch && cp.branch_group !== decidedBranch) continue;
         if (cp.branch_group && !decidedBranch) continue;
         const d = haversineMeters(latest.latitude, latest.longitude, cp.latitude, cp.longitude);
-        if (d <= 2000) {
+        if (d <= 15000) {
           await supabase
             .from('driver_checkpoints')
             .update({ is_crossed: true, crossed_at: nowIso })
