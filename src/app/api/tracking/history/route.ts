@@ -162,7 +162,7 @@ export async function POST(request: NextRequest) {
     try {
       const { data: cps } = await supabase
         .from('driver_checkpoints')
-        .select('id, latitude, longitude, sequence_order, branch_group, is_crossed, is_skipped')
+        .select('id, latitude, longitude, sequence_order, branch_group, is_origin, is_destination, is_crossed, is_skipped')
         .eq('trip_id', subjectId)
         .eq('is_skipped', false)
         .order('sequence_order', { ascending: true });
@@ -173,6 +173,8 @@ export async function POST(request: NextRequest) {
         longitude: number;
         sequence_order: number;
         branch_group: string | null;
+        is_origin: boolean;
+        is_destination: boolean;
         is_crossed: boolean;
         is_skipped: boolean;
       }>;
@@ -203,9 +205,10 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // Mark regular uncrossed checkpoints within 15 km (covers highway bypasses) as crossed
+      // Mark regular uncrossed intermediate checkpoints within 15 km (covers highway bypasses) as crossed.
+      // Never auto-cross Destination with the 15 km radius — only complete_trip marks Destination crossed.
       for (const cp of list) {
-        if (cp.is_crossed || cp.is_skipped) continue;
+        if (cp.is_crossed || cp.is_skipped || cp.is_destination) continue;
         if (cp.branch_group && decidedBranch && cp.branch_group !== decidedBranch) continue;
         if (cp.branch_group && !decidedBranch) continue;
         const d = haversineMeters(latest.latitude, latest.longitude, cp.latitude, cp.longitude);

@@ -563,7 +563,7 @@ export function PublicTrackMap({
       const liveGridLng = Math.round(livePos.lng * 200) / 200;
       const decidedBranch = checkpoints.find((c) => c.branch_group && c.is_crossed)?.branch_group ?? null;
       const remainingStops = checkpoints
-        .filter((c) => !c.is_skipped && !c.is_crossed && !c.is_origin)
+        .filter((c) => !c.is_skipped && !c.is_origin && (!c.is_crossed || c.is_destination))
         .filter((c) => !c.branch_group || c.branch_group === decidedBranch);
       const gridKey = `${liveGridLat},${liveGridLng}|${remainingStops.map((s) => s.id).join(',')}`;
       if (gridKey !== lastAheadGridRef.current) {
