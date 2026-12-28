@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   LayoutDashboard,
+  BarChart3,
   FolderKanban,
   Building2,
   Users,
@@ -27,6 +28,7 @@ import { toast } from 'sonner';
 
 const navItems = [
   { href: '/admin', label: 'Overview', icon: LayoutDashboard },
+  { href: '/admin/analytics', label: 'Analytics', icon: BarChart3 },
   { href: '/admin/projects', label: 'Projects & Villages', icon: FolderKanban },
   { href: '/admin/partners', label: 'Partners', icon: Building2 },
   { href: '/admin/agents', label: 'Agents', icon: Users },
