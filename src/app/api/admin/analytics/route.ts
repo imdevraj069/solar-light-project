@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
   const range: RangeKey =
     rawRange === '7d' || rawRange === '30d' || rawRange === '90d' || rawRange === 'all'
       ? rawRange
-      : '30d';
+      : 'all';
   const projectId = searchParams.get('projectId') || null;
   const startIso = getStartDate(range);
 
@@ -38,47 +38,41 @@ export async function GET(request: NextRequest) {
 
   let surveysQuery = admin
     .from('surveys')
-    .select('id, status, created_at, project_id, village_id, submitted_by');
-  if (startIso) surveysQuery = surveysQuery.gte('created_at', startIso);
+    .select('id, review_status, captured_at, project_id, village_name');
+  if (startIso) surveysQuery = surveysQuery.gte('captured_at', startIso);
   if (projectId) surveysQuery = surveysQuery.eq('project_id', projectId);
-
-  let consignmentsQuery = admin
-    .from('consignments')
-    .select('id, status, project_id, created_at');
-  if (projectId) consignmentsQuery = consignmentsQuery.eq('project_id', projectId);
 
   const [
     { data: projects },
-    { data: villages },
     { data: clusters },
     { data: surveys },
     { data: consignments },
     { data: trips },
-    { data: drivers },
     { data: profiles },
     { data: trackingRows },
+    { data: agentRoles },
   ] = await Promise.all([
     admin.from('projects').select('id, name').order('name', { ascending: true }),
-    admin.from('villages').select('id, name, project_id'),
-    admin.from('clusters').select('id, project_id'),
-    surveysQuery.limit(10000),
-    consignmentsQuery.limit(5000),
+    admin.from('clusters').select('id, name'),
+    surveysQuery.order('captured_at', { ascending: true }).limit(10000),
+    admin.from('consignments').select('id, status, created_at').limit(5000),
     admin
       .from('trips')
       .select('id, driver_id, vehicle_number, status, created_at')
       .order('created_at', { ascending: false })
       .limit(1000),
-    admin.from('drivers').select('id, name, is_active'),
-    admin.from('profiles').select('id, role'),
+    admin.from('profiles').select('id, full_name, role'),
     admin.from('driver_tracking').select('driver_id, tracking_token, is_active'),
+    admin.from('user_roles').select('user_id, role, status'),
   ]);
 
   const projectMap = new Map((projects ?? []).map((p) => [p.id, p.name]));
-  const villageMap = new Map((villages ?? []).map((v) => [v.id, v.name]));
+  const profileNameMap = new Map(
+    (profiles ?? []).map((p) => [p.id, (p.full_name as string) || 'Driver'])
+  );
   const trackingMap = new Map(
     (trackingRows ?? []).filter((t) => t.is_active).map((t) => [t.driver_id, t.tracking_token])
   );
-  const driverNameMap = new Map((drivers ?? []).map((d) => [d.id, d.name]));
 
   const surveyList = surveys ?? [];
   const totalSurveys = surveyList.length;
@@ -86,33 +80,38 @@ export async function GET(request: NextRequest) {
   let pendingSurveys = 0;
   let rejectedSurveys = 0;
 
-  const dailyBuckets = new Map<string, { date: string; approved: number; pending: number; rejected: number; total: number }>();
-  const projectCounts = new Map<string, { name: string; total: number; approved: number }>();
+  const dailyBuckets = new Map<
+    string,
+    { date: string; approved: number; pending: number; rejected: number; total: number }
+  >();
+  const projectCounts = new Map<string, { id: string; name: string; total: number; approved: number }>();
   const villageCounts = new Map<string, { name: string; total: number; approved: number }>();
 
   for (const s of surveyList) {
-    const status = String(s.status || 'pending').toLowerCase();
+    const status = String(s.review_status || 'pending').toLowerCase();
     const isApproved = status === 'approved';
     const isRejected = status === 'rejected';
     if (isApproved) approvedSurveys++;
     else if (isRejected) rejectedSurveys++;
     else pendingSurveys++;
 
-    const day = (s.created_at || '').slice(0, 10) || 'Unknown';
-    const b = dailyBuckets.get(day) ?? { date: day, approved: 0, pending: 0, rejected: 0, total: 0 };
+    const day = (s.captured_at || '').slice(0, 10) || 'Unknown';
+    const b =
+      dailyBuckets.get(day) ?? { date: day, approved: 0, pending: 0, rejected: 0, total: 0 };
     b.total++;
     if (isApproved) b.approved++;
     else if (isRejected) b.rejected++;
     else b.pending++;
     dailyBuckets.set(day, b);
 
+    const pid = s.project_id || 'unassigned';
     const pName = (s.project_id && projectMap.get(s.project_id)) || 'Unassigned';
-    const pc = projectCounts.get(pName) ?? { name: pName, total: 0, approved: 0 };
+    const pc = projectCounts.get(pid) ?? { id: pid, name: pName, total: 0, approved: 0 };
     pc.total++;
     if (isApproved) pc.approved++;
-    projectCounts.set(pName, pc);
+    projectCounts.set(pid, pc);
 
-    const vName = (s.village_id && villageMap.get(s.village_id)) || 'Unassigned';
+    const vName = (s.village_name && String(s.village_name).trim()) || 'Unassigned';
     const vc = villageCounts.get(vName) ?? { name: vName, total: 0, approved: 0 };
     vc.total++;
     if (isApproved) vc.approved++;
@@ -127,25 +126,29 @@ export async function GET(request: NextRequest) {
 
   const activeTripsList = (trips ?? [])
     .filter((t) => t.status === 'active' || t.status === 'assigned')
-    .slice(0, 8)
+    .slice(0, 12)
     .map((t) => ({
       id: t.id,
       vehicleNumber: t.vehicle_number || 'Unassigned',
-      driverName: (t.driver_id && driverNameMap.get(t.driver_id)) || 'Driver',
+      driverName: (t.driver_id && profileNameMap.get(t.driver_id)) || 'Driver',
       status: t.status,
       trackingToken: (t.driver_id && trackingMap.get(t.driver_id)) || null,
       createdAt: t.created_at,
     }));
 
-  const agentsCount = (profiles ?? []).filter((p) => p.role === 'agent').length;
-  const activeDriversCount = (drivers ?? []).filter((d) => d.is_active !== false).length;
-  const filteredClustersCount = projectId
-    ? (clusters ?? []).filter((c) => c.project_id === projectId).length
-    : (clusters ?? []).length;
+  const driversFromRoles = (agentRoles ?? []).filter(
+    (r) => r.role === 'driver' && r.status === 'active'
+  ).length;
+  const agentsFromRoles = (agentRoles ?? []).filter(
+    (r) => r.role === 'agent' && r.status === 'active'
+  ).length;
+  const fallbackAgents = (profiles ?? []).filter((p) => p.role === 'agent').length;
+  const fallbackDrivers = (profiles ?? []).filter((p) => p.role === 'driver').length;
 
   return NextResponse.json({
     range,
     projectId,
+    generatedAt: new Date().toISOString(),
     projects: projects ?? [],
     kpis: {
       totalSurveys,
@@ -156,13 +159,14 @@ export async function GET(request: NextRequest) {
       totalConsignments: (consignments ?? []).length,
       inTransitConsignments:
         (consignmentStatusMap.get('in_transit') ?? 0) +
-        (consignmentStatusMap.get('assigned') ?? 0),
+        (consignmentStatusMap.get('assigned') ?? 0) +
+        (consignmentStatusMap.get('dispatched') ?? 0),
       liveTrips: activeTripsList.length,
-      activeDrivers: activeDriversCount,
-      totalDrivers: (drivers ?? []).length,
-      totalAgents: agentsCount,
+      activeDrivers: driversFromRoles || fallbackDrivers || (trackingRows ?? []).filter((t) => t.is_active).length,
+      totalDrivers: driversFromRoles || fallbackDrivers || (trackingRows ?? []).length,
+      totalAgents: agentsFromRoles || fallbackAgents,
       totalProjects: (projects ?? []).length,
-      totalClusters: filteredClustersCount,
+      totalClusters: (clusters ?? []).length,
     },
     surveyTrend: Array.from(dailyBuckets.values()).sort((a, b) => a.date.localeCompare(b.date)),
     surveysByProject: Array.from(projectCounts.values())
@@ -170,11 +174,13 @@ export async function GET(request: NextRequest) {
       .slice(0, 8),
     topVillages: Array.from(villageCounts.values())
       .sort((a, b) => b.total - a.total)
-      .slice(0, 10),
-    consignmentPipeline: Array.from(consignmentStatusMap.entries()).map(([status, count]) => ({
-      status: status.replace(/_/g, ' '),
-      count,
-    })),
+      .slice(0, 12),
+    consignmentPipeline: Array.from(consignmentStatusMap.entries())
+      .map(([status, count]) => ({
+        status: status.replace(/_/g, ' '),
+        count,
+      }))
+      .sort((a, b) => b.count - a.count),
     activeTrips: activeTripsList,
   });
 }
