@@ -205,10 +205,12 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // Mark regular uncrossed intermediate checkpoints within 15 km (covers highway bypasses) as crossed.
-      // Never auto-cross Destination with the 15 km radius — only complete_trip marks Destination crossed.
+      // Geofence rules:
+      // - Origin (is_origin): 1 km lock via start_trip RPC only (skip 15 km auto-cross)
+      // - Destination (is_destination): 2 km lock via complete_trip RPC only (skip 15 km auto-cross)
+      // - Intermediate checkpoints: 15 km auto-cross (covers highway bypasses)
       for (const cp of list) {
-        if (cp.is_crossed || cp.is_skipped || cp.is_destination) continue;
+        if (cp.is_crossed || cp.is_skipped || cp.is_origin || cp.is_destination) continue;
         if (cp.branch_group && decidedBranch && cp.branch_group !== decidedBranch) continue;
         if (cp.branch_group && !decidedBranch) continue;
         const d = haversineMeters(latest.latitude, latest.longitude, cp.latitude, cp.longitude);
