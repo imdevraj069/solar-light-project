@@ -9,21 +9,43 @@ const localLatestCache = new Map<string, LocationPoint>();
 let pubClient: Redis | null = null;
 let subClient: Redis | null = null;
 
-function getRedisClients(): { pub: Redis; sub: Redis } | null {
-  const redisUrl = process.env.REDIS_URL;
-  if (!redisUrl) {
-    if (process.env.NODE_ENV === 'production') {
-      console.warn('[Tracking] REDIS_URL is not configured; falling back to single-instance EventEmitter.');
+function createRedisClient(redisUrl: string, role: 'pub' | 'sub'): Redis {
+  const isTls = redisUrl.startsWith('rediss://');
+  const client = new Redis(redisUrl, {
+    maxRetriesPerRequest: 1,
+    connectTimeout: 4000,
+    keepAlive: 10000,
+    enableReadyCheck: false,
+    lazyConnect: true,
+    tls: isTls ? {} : undefined,
+    retryStrategy: (times) => Math.min(times * 250, 2000),
+  });
+  // Prevent Node/Vercel "[ioredis] Unhandled error event: Error: read ECONNRESET" floods
+  client.on('error', (err) => {
+    const msg = err?.message || String(err);
+    if (!msg.includes('ECONNRESET')) {
+      console.warn(`[Tracking][redis-${role}] ${msg}`);
     }
-    return null;
+  });
+  return client;
+}
+
+function getPubClient(): Redis | null {
+  const redisUrl = process.env.REDIS_URL;
+  if (!redisUrl) return null;
+  if (!pubClient || pubClient.status === 'end') {
+    pubClient = createRedisClient(redisUrl, 'pub');
   }
-  if (!pubClient) {
-    pubClient = new Redis(redisUrl, { maxRetriesPerRequest: 2, lazyConnect: true });
+  return pubClient;
+}
+
+function getSubClient(): Redis | null {
+  const redisUrl = process.env.REDIS_URL;
+  if (!redisUrl) return null;
+  if (!subClient || subClient.status === 'end') {
+    subClient = createRedisClient(redisUrl, 'sub');
   }
-  if (!subClient) {
-    subClient = new Redis(redisUrl, { maxRetriesPerRequest: 2, lazyConnect: true });
-  }
-  return { pub: pubClient, sub: subClient };
+  return subClient;
 }
 
 export function channelName(subjectType: string, subjectId: string): string {
@@ -38,18 +60,19 @@ export async function publishLocationEvent(
     localLatestCache.set(ch, event.point);
   }
 
-  const clients = getRedisClients();
-  if (clients) {
+  const pub = getPubClient();
+  if (pub) {
     try {
+      if (pub.status === 'wait') await pub.connect();
       if (event.point) {
-        await clients.pub.set(
+        await pub.set(
           `${ch}:latest`,
           JSON.stringify(event.point),
           'EX',
           60 * 60 * 24 // 24h ephemeral latest cache
         );
       }
-      await clients.pub.publish(ch, JSON.stringify(event));
+      await pub.publish(ch, JSON.stringify(event));
       return;
     } catch {
       // Fallback to local emitter if Redis temporarily unreachable
@@ -64,10 +87,11 @@ export async function getLatestPosition(
   subjectId: string
 ): Promise<LocationPoint | null> {
   const ch = channelName(subjectType, subjectId);
-  const clients = getRedisClients();
-  if (clients) {
+  const pub = getPubClient();
+  if (pub) {
     try {
-      const raw = await clients.pub.get(`${ch}:latest`);
+      if (pub.status === 'wait') await pub.connect();
+      const raw = await pub.get(`${ch}:latest`);
       if (raw) return JSON.parse(raw) as LocationPoint;
     } catch {
       // Fallback to local cache
@@ -82,10 +106,11 @@ export async function subscribeTrackingChannel(
   onEvent: (event: TrackingBroadcastEvent) => void
 ): Promise<() => Promise<void>> {
   const ch = channelName(subjectType, subjectId);
-  const clients = getRedisClients();
+  const sub = getSubClient();
 
-  if (clients) {
+  if (sub) {
     try {
+      if (sub.status === 'wait') await sub.connect();
       const listener = (channel: string, message: string) => {
         if (channel === ch) {
           try {
@@ -95,11 +120,11 @@ export async function subscribeTrackingChannel(
           }
         }
       };
-      await clients.sub.subscribe(ch);
-      clients.sub.on('message', listener);
+      await sub.subscribe(ch);
+      sub.on('message', listener);
       return async () => {
-        clients.sub.off('message', listener);
-        await clients.sub.unsubscribe(ch).catch(() => {});
+        sub.off('message', listener);
+        await sub.unsubscribe(ch).catch(() => {});
       };
     } catch {
       // Fallback to local emitter

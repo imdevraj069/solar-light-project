@@ -110,12 +110,13 @@ export async function POST(request: NextRequest) {
   let prevLng = lastSaved ? Number(lastSaved.longitude) : null;
   let prevTs = lastSaved ? new Date(String(lastSaved.recorded_at)).getTime() : null;
 
+  // Stationary deduplication: skip redundant DB rows within 100m, EXCEPT save a heartbeat every 5 min (300s)
   const dedupedPoints = validPoints.filter((p) => {
     const ts = new Date(p.recordedAt).getTime();
     if (prevLat !== null && prevLng !== null && prevTs !== null && Number.isFinite(ts)) {
       const dist = haversineMeters(prevLat, prevLng, p.latitude, p.longitude);
       const elapsedSec = Math.abs(ts - prevTs) / 1000;
-      if (dist <= 100) {
+      if (dist <= 100 && elapsedSec < 300) {
         return false;
       }
     }

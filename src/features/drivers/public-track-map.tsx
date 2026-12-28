@@ -83,14 +83,21 @@ export function PublicTrackMap({
   const seededServerRef = useRef(false);
   const isCompleted = tripStatus === 'completed';
   const mapRef = useRef<HTMLDivElement | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const leafletRef = useRef<typeof import('leaflet') | null>(null);
   const leafletMapRef = useRef<import('leaflet').Map | null>(null);
+  const truckMarkerRef = useRef<import('leaflet').Marker | null>(null);
+  const checkpointsLayerRef = useRef<import('leaflet').LayerGroup | null>(null);
+  const routeLayerRef = useRef<import('leaflet').LayerGroup | null>(null);
+  const aheadLayerRef = useRef<import('leaflet').LayerGroup | null>(null);
+  const lastAheadGridRef = useRef<string>('');
   const viewRef = useRef<{ center: [number, number]; zoom: number } | null>(null);
   const didInitialFitRef = useRef(false);
   const osrmCacheRef = useRef<Map<string, [number, number][]>>(new Map());
 
   useEffect(() => {
     if (isCompleted) return;
-    const id = window.setInterval(() => setNowMs(Date.now()), 5000);
+    const id = window.setInterval(() => setNowMs(Date.now()), 2000);
     return () => window.clearInterval(id);
   }, [isCompleted]);
 
@@ -104,8 +111,18 @@ export function PublicTrackMap({
       accuracyMeters?: number | null
     ) => {
       const pt: TrackPoint = { lat, lng, timestamp, source, speedMps: speedMps ?? null, accuracyMeters: accuracyMeters ?? null };
-      setLivePos(pt);
-      setLastPingAt(Date.now());
+      setLivePos((prev) => {
+        if (
+          prev &&
+          prev.lat === pt.lat &&
+          prev.lng === pt.lng &&
+          prev.timestamp === pt.timestamp
+        ) {
+          return prev;
+        }
+        return pt;
+      });
+      setLastPingAt(new Date(timestamp).getTime());
       setHistory((prev) => {
         const last = prev[prev.length - 1];
         if (
@@ -116,9 +133,9 @@ export function PublicTrackMap({
         ) {
           return prev;
         }
-        const next = [...prev, pt].slice(-200);
+        const next = [...prev, pt].slice(-1000);
         try {
-          window.localStorage.setItem(storageKey, JSON.stringify(next));
+          window.localStorage.setItem(storageKey, JSON.stringify(next.slice(-200)));
         } catch {
           // ignore storage quota
         }
@@ -130,9 +147,28 @@ export function PublicTrackMap({
 
   useEffect(() => {
     let ws: WebSocket | null = null;
-    let pollTimer: number | null = null;
+    let liveTimer: number | null = null;
+    let fullTimer: number | null = null;
+    let liveInFlight = false;
 
-    const fetchCheckpoints = () => {
+    const applyCheckpoints = (nextCps: CheckpointItem[]) => {
+      setCheckpoints((prev) => {
+        if (
+          prev.length === nextCps.length &&
+          prev.every(
+            (c, i) =>
+              c.id === nextCps[i].id &&
+              c.is_crossed === nextCps[i].is_crossed &&
+              c.is_skipped === nextCps[i].is_skipped
+          )
+        ) {
+          return prev;
+        }
+        return nextCps;
+      });
+    };
+
+    const fetchFull = () => {
       fetch(`/api/track/${encodeURIComponent(token)}`, { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
@@ -140,7 +176,7 @@ export function PublicTrackMap({
             setTripStatus(d.tripStatus);
           }
           if (Array.isArray(d?.checkpoints)) {
-            setCheckpoints(d.checkpoints as CheckpointItem[]);
+            applyCheckpoints(d.checkpoints as CheckpointItem[]);
           }
           if (Array.isArray(d?.sampledPath) && d.sampledPath.length > 0) {
             setSampledPath(d.sampledPath as Array<[number, number]>);
@@ -163,39 +199,65 @@ export function PublicTrackMap({
               speedMps: p.speed_mps ?? null,
               accuracyMeters: p.accuracy_meters ?? null,
             }));
-            setHistory((prev) => (prev.length === 0 ? serverPts.slice(-1000) : prev));
-            setLivePos((prev) => prev ?? serverPts[serverPts.length - 1]);
+            setHistory(serverPts.slice(-1000));
+            const last = serverPts[serverPts.length - 1];
+            setLivePos((prev) => prev ?? last);
+            setLastPingAt((prev) => prev ?? new Date(last.timestamp).getTime());
           }
-        })
-        .catch(() => {});
-    };
-
-    // Always do one initial fetch so we pick up tripStatus & server trail immediately.
-    fetchCheckpoints();
-
-    if (isCompleted) {
-      return;
-    }
-
-    const fetchLatest = () => {
-      fetchCheckpoints();
-      if (!tripId) return;
-      fetch(
-        `/api/tracking/ws?subjectType=trip&subjectId=${encodeURIComponent(tripId)}&mode=subscribe`
-      )
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (d?.latestPosition?.latitude) {
+          if (d?.latestPoint && typeof d.latestPoint.latitude === 'number') {
             pushPoint(
-              d.latestPosition.latitude,
-              d.latestPosition.longitude,
-              d.latestPosition.recordedAt ?? new Date().toISOString(),
-              'Redis/HTTP'
+              d.latestPoint.latitude,
+              d.latestPoint.longitude,
+              d.latestPoint.recorded_at ?? new Date().toISOString(),
+              d.latestPoint.source ?? 'Server DB',
+              d.latestPoint.speed_mps ?? null,
+              d.latestPoint.accuracy_meters ?? null
             );
           }
         })
         .catch(() => {});
     };
+
+    const fetchLiveTick = () => {
+      if (liveInFlight) return;
+      liveInFlight = true;
+      fetch(`/api/track/${encodeURIComponent(token)}?mode=live`, { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (typeof d?.tripStatus === 'string') {
+            setTripStatus(d.tripStatus);
+          }
+          if (Array.isArray(d?.checkpoints)) {
+            applyCheckpoints(d.checkpoints as CheckpointItem[]);
+          }
+          if (d?.latestPoint && typeof d.latestPoint.latitude === 'number') {
+            pushPoint(
+              d.latestPoint.latitude,
+              d.latestPoint.longitude,
+              d.latestPoint.recorded_at ?? new Date().toISOString(),
+              d.latestPoint.source ?? 'Live Poll',
+              d.latestPoint.speed_mps ?? null,
+              d.latestPoint.accuracy_meters ?? null
+            );
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          liveInFlight = false;
+        });
+    };
+
+    // Initial full load (history + OSRM sampled path)
+    fetchFull();
+
+    if (isCompleted) {
+      return;
+    }
+
+    // Fast 2-second live polling (works for BOTH logged-in admin & public viewers)
+    liveTimer = window.setInterval(fetchLiveTick, 2000);
+    // Refresh full sampled green path every 60s
+    fullTimer = window.setInterval(fetchFull, 60000);
 
     if (tripId && typeof window !== 'undefined') {
       const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -205,14 +267,22 @@ export function PublicTrackMap({
         ws.onmessage = (ev) => {
           try {
             const msg = JSON.parse(String(ev.data)) as {
-              point?: { latitude: number; longitude: number; recordedAt?: string };
+              point?: {
+                latitude: number;
+                longitude: number;
+                recordedAt?: string;
+                speedMps?: number | null;
+                accuracyMeters?: number | null;
+              };
             };
             if (msg.point && typeof msg.point.latitude === 'number') {
               pushPoint(
                 msg.point.latitude,
                 msg.point.longitude,
                 msg.point.recordedAt ?? new Date().toISOString(),
-                'WebSocket'
+                'WebSocket',
+                msg.point.speedMps ?? null,
+                msg.point.accuracyMeters ?? null
               );
             }
           } catch {
@@ -220,10 +290,8 @@ export function PublicTrackMap({
           }
         };
       } catch {
-        // Fallback to polling
+        // Fallback to 2s HTTP live polling
       }
-      fetchLatest();
-      pollTimer = window.setInterval(fetchLatest, 15000);
     }
 
     const supabase = createClient();
@@ -254,44 +322,34 @@ export function PublicTrackMap({
           filter: `driver_id=eq.${driverId}`,
         },
         async () => {
-          fetchCheckpoints();
+          fetchLiveTick();
         }
       )
       .subscribe();
 
     return () => {
       if (ws) ws.close();
-      if (pollTimer) window.clearInterval(pollTimer);
+      if (liveTimer) window.clearInterval(liveTimer);
+      if (fullTimer) window.clearInterval(fullTimer);
       supabase.removeChannel(channel);
     };
   }, [token, driverId, tripId, isCompleted, pushPoint]);
 
+  // 1) Initialize Leaflet map ONCE (never tear down or flicker on 2s polls!)
   useEffect(() => {
     let cancelled = false;
-    async function renderMap() {
-      if (!mapRef.current) return;
-      const hasAny = livePos != null || checkpoints.length > 0;
-      if (!hasAny) return;
-
+    async function initMap() {
+      if (!mapRef.current || leafletMapRef.current) return;
       const L = (await import('leaflet')).default;
       await import('leaflet/dist/leaflet.css');
-      if (cancelled || !mapRef.current) return;
+      if (cancelled || !mapRef.current || leafletMapRef.current) return;
 
-      if (leafletMapRef.current) {
-        const c = leafletMapRef.current.getCenter();
-        viewRef.current = { center: [c.lat, c.lng], zoom: leafletMapRef.current.getZoom() };
-        leafletMapRef.current.remove();
-        leafletMapRef.current = null;
-      }
-
-      const center: [number, number] = viewRef.current
-        ? viewRef.current.center
-        : livePos
-        ? [livePos.lat, livePos.lng]
-        : [checkpoints[0].latitude, checkpoints[0].longitude];
-      const zoom = viewRef.current ? viewRef.current.zoom : 13;
-
-      const map = L.map(mapRef.current).setView(center, zoom);
+      leafletRef.current = L;
+      const initCenter: [number, number] =
+        checkpoints.length > 0
+          ? [checkpoints[0].latitude, checkpoints[0].longitude]
+          : [22.9734, 78.6569];
+      const map = L.map(mapRef.current).setView(initCenter, checkpoints.length > 0 ? 11 : 5);
       leafletMapRef.current = map;
       map.on('moveend zoomend', () => {
         const c = map.getCenter();
@@ -303,213 +361,243 @@ export function PublicTrackMap({
         attribution: '&copy; OpenStreetMap',
       }).addTo(map);
 
-      const boundsPoints: [number, number][] = [];
+      checkpointsLayerRef.current = L.layerGroup().addTo(map);
+      routeLayerRef.current = L.layerGroup().addTo(map);
+      aheadLayerRef.current = L.layerGroup().addTo(map);
+      setMapReady(true);
+    }
+    initMap();
+    return () => {
+      cancelled = true;
+      setMapReady(false);
+      if (leafletMapRef.current) {
+        leafletMapRef.current.remove();
+        leafletMapRef.current = null;
+        truckMarkerRef.current = null;
+        checkpointsLayerRef.current = null;
+        routeLayerRef.current = null;
+        aheadLayerRef.current = null;
+      }
+    };
+  }, []);
 
-      const curZoom = map.getZoom();
-      const iconPx = curZoom < 8 ? 24 : curZoom <= 12 ? 32 : 40;
+  // 2) Update static/route layers ONLY when checkpoints or sampledPath change
+  useEffect(() => {
+    const map = leafletMapRef.current;
+    const L = leafletRef.current;
+    const cpGroup = checkpointsLayerRef.current;
+    const rtGroup = routeLayerRef.current;
+    if (!map || !L || !cpGroup || !rtGroup) return;
 
-      // Color-coded route polylines: Green (covered), Blue (to-cover / chosen), Yellow (undecided branch), Grey (skipped)
-      const commonCps = checkpoints.filter((c) => !c.branch_group);
-      const branchGroups = Array.from(
-        new Set(checkpoints.map((c) => c.branch_group).filter(Boolean))
-      ) as string[];
-      const decidedBranch = checkpoints.find((c) => c.branch_group && c.is_crossed)?.branch_group ?? null;
-      const forkCp = commonCps.filter((c) => !c.is_destination).slice(-1)[0] ?? null;
-      const destCp = commonCps.find((c) => c.is_destination) ?? null;
+    cpGroup.clearLayers();
+    rtGroup.clearLayers();
 
-      const drawRoadPolyline = (
-        coords: [number, number][],
-        opts: import('leaflet').PolylineOptions,
-        onDistanceKm?: (km: number) => void
-      ) => {
-        if (coords.length < 2) return;
-        const key = coords.map(([la, ln]) => `${la.toFixed(4)},${ln.toFixed(4)}`).join(';');
-        const cached = osrmCacheRef.current.get(key);
-        if (cached) {
-          L.polyline(cached, opts).addTo(map);
-          const cachedDist = osrmDistCacheRef.current.get(key);
-          if (onDistanceKm && typeof cachedDist === 'number') onDistanceKm(cachedDist);
-          return;
-        }
-        // Draw immediately as placeholder, then snap to real road via OSRM
-        const line = L.polyline(coords, opts).addTo(map);
-        const query = coords.map(([la, ln]) => `${ln},${la}`).join(';');
-        fetch(`https://router.project-osrm.org/route/v1/driving/${query}?overview=full&geometries=geojson`)
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data: { routes?: Array<{ distance?: number; geometry?: { coordinates?: [number, number][] } }> } | null) => {
-            const firstRoute = data?.routes?.[0];
-            const road = firstRoute?.geometry?.coordinates?.map(
-              ([ln, la]) => [la, ln] as [number, number]
-            );
-            if (typeof firstRoute?.distance === 'number') {
-              const km = firstRoute.distance / 1000;
-              osrmDistCacheRef.current.set(key, km);
-              if (onDistanceKm && !cancelled && leafletMapRef.current === map) {
-                onDistanceKm(km);
-              }
-            }
-            if (road && road.length > 1) {
-              osrmCacheRef.current.set(key, road);
-              if (!cancelled && leafletMapRef.current === map) {
-                line.setLatLngs(road);
-              }
-            }
-          })
-          .catch(() => {});
-      };
+    const boundsPoints: [number, number][] = [];
+    const curZoom = map.getZoom();
+    const iconPx = curZoom < 8 ? 24 : curZoom <= 12 ? 32 : 40;
 
-      // Branch legs (Route A, Route B, ...) — yellow dashed when undecided, grey dashed when skipped
-      branchGroups.forEach((bg) => {
-        const bPts = checkpoints.filter((c) => c.branch_group === bg);
-        if (bPts.length === 0) return;
-        const isSkipped = bPts.every((c) => c.is_skipped);
-        const isChosen = decidedBranch === bg;
-        if (isChosen) return; // drawn as part of the single dynamic blue route ahead
-        const color = isSkipped ? '#94a3b8' : '#eab308';
-        const coords: [number, number][] = [
-          ...(forkCp ? ([[forkCp.latitude, forkCp.longitude]] as [number, number][]) : []),
-          ...bPts.map((c) => [c.latitude, c.longitude] as [number, number]),
-          ...(destCp ? ([[destCp.latitude, destCp.longitude]] as [number, number][]) : []),
-        ];
-        drawRoadPolyline(coords, {
-          color,
-          weight: 3,
-          dashArray: '8, 7',
-          opacity: isSkipped ? 0.5 : 0.9,
-        });
-      });
+    const commonCps = checkpoints.filter((c) => !c.branch_group);
+    const branchGroups = Array.from(
+      new Set(checkpoints.map((c) => c.branch_group).filter(Boolean))
+    ) as string[];
+    const decidedBranch = checkpoints.find((c) => c.branch_group && c.is_crossed)?.branch_group ?? null;
+    const forkCp = commonCps.filter((c) => !c.is_destination).slice(-1)[0] ?? null;
+    const destCp = commonCps.find((c) => c.is_destination) ?? null;
 
-      checkpoints.forEach((cp, idx) => {
-        const isOrigin = cp.is_origin ?? idx === 0;
-        const isDest = cp.is_destination;
-        boundsPoints.push([cp.latitude, cp.longitude]);
-
-        if (isDest) {
-          const whIcon = L.divIcon({
-            className: '',
-            html: `<div style="width:${iconPx}px;height:${iconPx}px;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#ffffff;border:2px solid #ffffff;border-radius:8px;box-shadow:0 3px 8px rgba(15,23,42,0.4);">
-              <svg width="${Math.round(iconPx * 0.62)}" height="${Math.round(iconPx * 0.62)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35A2 2 0 0 1 3.26 6.5l8-3.2a2 2 0 0 1 1.48 0l8 3.2A2 2 0 0 1 22 8.35Z"/><path d="M6 18h12"/><path d="M6 14h12"/></svg>
-            </div>`,
-            iconSize: [iconPx, iconPx],
-            iconAnchor: [iconPx / 2, iconPx / 2],
-          });
-          L.marker([cp.latitude, cp.longitude], { icon: whIcon })
-            .addTo(map)
-            .bindPopup(`${cp.name} (Warehouse / Destination)`);
-          return;
-        }
-
-        const fillColor = cp.is_skipped
-          ? '#94a3b8'
-          : isOrigin
-          ? '#ef4444'
-          : cp.is_crossed
-          ? '#10b981'
-          : cp.branch_group
-          ? '#eab308'
-          : '#2563eb';
-
-        L.circleMarker([cp.latitude, cp.longitude], {
-          radius: isOrigin ? 9 : 6.5,
-          fillColor,
-          color: '#ffffff',
-          weight: 2,
-          fillOpacity: cp.is_skipped ? 0.55 : 0.95,
-        })
-          .addTo(map)
-          .bindPopup(
-            `${cp.name} (${
-              cp.is_skipped
-                ? 'Skipped'
-                : isOrigin
-                ? 'Origin'
-                : cp.is_crossed
-                ? 'Crossed'
-                : cp.branch_group
-                ? `Route ${cp.branch_group}`
-                : 'Checkpoint'
-            })`
+    const drawRoadPolyline = (
+      targetGroup: import('leaflet').LayerGroup,
+      coords: [number, number][],
+      opts: import('leaflet').PolylineOptions,
+      onDistanceKm?: (km: number) => void
+    ) => {
+      if (coords.length < 2) return;
+      const key = coords.map(([la, ln]) => `${la.toFixed(4)},${ln.toFixed(4)}`).join(';');
+      const cached = osrmCacheRef.current.get(key);
+      if (cached) {
+        L.polyline(cached, opts).addTo(targetGroup);
+        const cachedDist = osrmDistCacheRef.current.get(key);
+        if (onDistanceKm && typeof cachedDist === 'number') onDistanceKm(cachedDist);
+        return;
+      }
+      const line = L.polyline(coords, opts).addTo(targetGroup);
+      const query = coords.map(([la, ln]) => `${ln},${la}`).join(';');
+      fetch(`https://router.project-osrm.org/route/v1/driving/${query}?overview=full&geometries=geojson`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { routes?: Array<{ distance?: number; geometry?: { coordinates?: [number, number][] } }> } | null) => {
+          const firstRoute = data?.routes?.[0];
+          const road = firstRoute?.geometry?.coordinates?.map(
+            ([ln, la]) => [la, ln] as [number, number]
           );
-      });
-
-      // Road-snapped Green covered path from Origin -> evenly sampled DB points -> Current
-      const coveredCoords: [number, number][] = [];
-      if (sampledPath.length > 0) {
-        coveredCoords.push(...sampledPath);
-      } else if (history.length > 1) {
-        coveredCoords.push([history[0].lat, history[0].lng]);
-        for (let i = 1; i < history.length; i++) {
-          const prev = coveredCoords[coveredCoords.length - 1];
-          const cur = history[i];
-          if (map.distance(prev, [cur.lat, cur.lng]) >= 100 || i === history.length - 1) {
-            coveredCoords.push([cur.lat, cur.lng]);
+          if (typeof firstRoute?.distance === 'number') {
+            const km = firstRoute.distance / 1000;
+            osrmDistCacheRef.current.set(key, km);
+            if (onDistanceKm && leafletMapRef.current === map) onDistanceKm(km);
           }
-        }
-      }
-      if (livePos) {
-        const lastCovered = coveredCoords[coveredCoords.length - 1];
-        if (!lastCovered || map.distance(lastCovered, [livePos.lat, livePos.lng]) >= 100) {
-          coveredCoords.push([livePos.lat, livePos.lng]);
-        }
-      }
-      if (coveredCoords.length > 1) {
-        drawRoadPolyline(
-          coveredCoords,
-          { color: '#10b981', weight: 4.5, opacity: 0.95 },
-          (km) => setRoadDistanceKm(km)
-        );
-      }
+          if (road && road.length > 1) {
+            osrmCacheRef.current.set(key, road);
+            if (leafletMapRef.current === map) line.setLatLngs(road);
+          }
+        })
+        .catch(() => {});
+    };
 
-      // Dynamic Google Maps-style blue reroute from live truck position to next uncrossed stop/destination
-      if (livePos && !isCompleted) {
-        const remainingStops = checkpoints
-          .filter((c) => !c.is_skipped && !c.is_crossed && !c.is_origin)
-          .filter((c) => !c.branch_group || c.branch_group === decidedBranch);
-        if (remainingStops.length > 0) {
-          const liveGridLat = Math.round(livePos.lat * 200) / 200;
-          const liveGridLng = Math.round(livePos.lng * 200) / 200;
-          const dynCoords: [number, number][] = [
-            [liveGridLat, liveGridLng],
-            ...remainingStops.map((c) => [c.latitude, c.longitude] as [number, number]),
-          ];
-          drawRoadPolyline(dynCoords, { color: '#2563eb', weight: 4, opacity: 0.92 });
-        }
-      }
+    branchGroups.forEach((bg) => {
+      const bPts = checkpoints.filter((c) => c.branch_group === bg);
+      if (bPts.length === 0) return;
+      const isSkipped = bPts.every((c) => c.is_skipped);
+      if (decidedBranch === bg) return;
+      const color = isSkipped ? '#94a3b8' : '#eab308';
+      const coords: [number, number][] = [
+        ...(forkCp ? ([[forkCp.latitude, forkCp.longitude]] as [number, number][]) : []),
+        ...bPts.map((c) => [c.latitude, c.longitude] as [number, number]),
+        ...(destCp ? ([[destCp.latitude, destCp.longitude]] as [number, number][]) : []),
+      ];
+      drawRoadPolyline(rtGroup, coords, {
+        color,
+        weight: 3,
+        dashArray: '8, 7',
+        opacity: isSkipped ? 0.5 : 0.9,
+      });
+    });
 
-      if (livePos) {
-        boundsPoints.push([livePos.lat, livePos.lng]);
-        const truckIcon = L.divIcon({
+    checkpoints.forEach((cp, idx) => {
+      const isOrigin = cp.is_origin ?? idx === 0;
+      const isDest = cp.is_destination;
+      boundsPoints.push([cp.latitude, cp.longitude]);
+
+      if (isDest) {
+        const whIcon = L.divIcon({
           className: '',
-          html: `<div style="position:relative;width:${iconPx}px;height:${iconPx}px;display:flex;align-items:center;justify-content:center;">
-            <span class="animate-ping" style="position:absolute;inset:-3px;border-radius:9999px;background:#10b981;opacity:0.45;"></span>
-            <div style="position:relative;width:${iconPx}px;height:${iconPx}px;display:flex;align-items:center;justify-content:center;background:#f59e0b;color:#0f172a;border:2px solid #ffffff;border-radius:9999px;box-shadow:0 3px 8px rgba(15,23,42,0.45);">
-              <svg width="${Math.round(iconPx * 0.62)}" height="${Math.round(iconPx * 0.62)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>
-            </div>
+          html: `<div style="width:${iconPx}px;height:${iconPx}px;display:flex;align-items:center;justify-content:center;background:#0f172a;color:#ffffff;border:2px solid #ffffff;border-radius:8px;box-shadow:0 3px 8px rgba(15,23,42,0.4);">
+            <svg width="${Math.round(iconPx * 0.62)}" height="${Math.round(iconPx * 0.62)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35A2 2 0 0 1 3.26 6.5l8-3.2a2 2 0 0 1 1.48 0l8 3.2A2 2 0 0 1 22 8.35Z"/><path d="M6 18h12"/><path d="M6 14h12"/></svg>
           </div>`,
           iconSize: [iconPx, iconPx],
           iconAnchor: [iconPx / 2, iconPx / 2],
         });
-        L.marker([livePos.lat, livePos.lng], { icon: truckIcon })
-          .addTo(map)
-          .bindPopup(
-            `${vehicleNumber ?? 'Live Truck'} · ${livePos.lat.toFixed(5)}, ${livePos.lng.toFixed(5)}`
-          );
+        L.marker([cp.latitude, cp.longitude], { icon: whIcon })
+          .addTo(cpGroup)
+          .bindPopup(`${cp.name} (Warehouse / Destination)`);
+        return;
       }
 
-      if (boundsPoints.length > 1 && !didInitialFitRef.current) {
-        map.fitBounds(boundsPoints, { padding: [40, 40], maxZoom: 15 });
-        didInitialFitRef.current = true;
+      const fillColor = cp.is_skipped
+        ? '#94a3b8'
+        : isOrigin
+        ? '#ef4444'
+        : cp.is_crossed
+        ? '#10b981'
+        : cp.branch_group
+        ? '#eab308'
+        : '#2563eb';
+
+      L.circleMarker([cp.latitude, cp.longitude], {
+        radius: isOrigin ? 9 : 6.5,
+        fillColor,
+        color: '#ffffff',
+        weight: 2,
+        fillOpacity: cp.is_skipped ? 0.55 : 0.95,
+      })
+        .addTo(cpGroup)
+        .bindPopup(
+          `${cp.name} (${
+            cp.is_skipped
+              ? 'Skipped'
+              : isOrigin
+              ? 'Origin'
+              : cp.is_crossed
+              ? 'Crossed'
+              : cp.branch_group
+              ? `Route ${cp.branch_group}`
+              : 'Checkpoint'
+          })`
+        );
+    });
+
+    if (sampledPath.length > 1) {
+      drawRoadPolyline(
+        rtGroup,
+        sampledPath,
+        { color: '#10b981', weight: 4.5, opacity: 0.95 },
+        (km) => setRoadDistanceKm(km)
+      );
+    }
+
+    if (boundsPoints.length > 1 && !didInitialFitRef.current) {
+      map.fitBounds(boundsPoints, { padding: [40, 40], maxZoom: 15 });
+      didInitialFitRef.current = true;
+    }
+  }, [mapReady, checkpoints, sampledPath]);
+
+  // 3) Smoothly move ONLY the truck marker on every 2s live position update (zero map refresh!)
+  useEffect(() => {
+    const map = leafletMapRef.current;
+    const L = leafletRef.current;
+    const aheadGroup = aheadLayerRef.current;
+    if (!map || !L || !livePos) return;
+
+    const popupText = `${vehicleNumber ?? 'Live Truck'} · ${livePos.lat.toFixed(5)}, ${livePos.lng.toFixed(5)}`;
+    if (!truckMarkerRef.current) {
+      const iconPx = 36;
+      const truckIcon = L.divIcon({
+        className: '',
+        html: `<div style="position:relative;width:${iconPx}px;height:${iconPx}px;display:flex;align-items:center;justify-content:center;">
+          <span class="animate-ping" style="position:absolute;inset:-3px;border-radius:9999px;background:#10b981;opacity:0.45;"></span>
+          <div style="position:relative;width:${iconPx}px;height:${iconPx}px;display:flex;align-items:center;justify-content:center;background:#f59e0b;color:#0f172a;border:2px solid #ffffff;border-radius:9999px;box-shadow:0 3px 8px rgba(15,23,42,0.45);">
+            <svg width="${Math.round(iconPx * 0.62)}" height="${Math.round(iconPx * 0.62)}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>
+          </div>
+        </div>`,
+        iconSize: [iconPx, iconPx],
+        iconAnchor: [iconPx / 2, iconPx / 2],
+      });
+      truckMarkerRef.current = L.marker([livePos.lat, livePos.lng], { icon: truckIcon })
+        .addTo(map)
+        .bindPopup(popupText);
+    } else {
+      truckMarkerRef.current.setLatLng([livePos.lat, livePos.lng]);
+      truckMarkerRef.current.setPopupContent(popupText);
+    }
+
+    // Update dynamic blue reroute ONLY when truck enters a new ~500m grid cell
+    if (aheadGroup && !isCompleted) {
+      const liveGridLat = Math.round(livePos.lat * 200) / 200;
+      const liveGridLng = Math.round(livePos.lng * 200) / 200;
+      const decidedBranch = checkpoints.find((c) => c.branch_group && c.is_crossed)?.branch_group ?? null;
+      const remainingStops = checkpoints
+        .filter((c) => !c.is_skipped && !c.is_crossed && !c.is_origin)
+        .filter((c) => !c.branch_group || c.branch_group === decidedBranch);
+      const gridKey = `${liveGridLat},${liveGridLng}|${remainingStops.map((s) => s.id).join(',')}`;
+      if (gridKey !== lastAheadGridRef.current) {
+        lastAheadGridRef.current = gridKey;
+        aheadGroup.clearLayers();
+        if (remainingStops.length > 0) {
+          const dynCoords: [number, number][] = [
+            [liveGridLat, liveGridLng],
+            ...remainingStops.map((c) => [c.latitude, c.longitude] as [number, number]),
+          ];
+          const cacheKey = dynCoords.map(([la, ln]) => `${la.toFixed(4)},${ln.toFixed(4)}`).join(';');
+          const cached = osrmCacheRef.current.get(cacheKey);
+          if (cached) {
+            L.polyline(cached, { color: '#2563eb', weight: 4, opacity: 0.92 }).addTo(aheadGroup);
+          } else {
+            const line = L.polyline(dynCoords, { color: '#2563eb', weight: 4, opacity: 0.92 }).addTo(aheadGroup);
+            const query = dynCoords.map(([la, ln]) => `${ln},${la}`).join(';');
+            fetch(`https://router.project-osrm.org/route/v1/driving/${query}?overview=full&geometries=geojson`)
+              .then((r) => (r.ok ? r.json() : null))
+              .then((data: { routes?: Array<{ geometry?: { coordinates?: [number, number][] } }> } | null) => {
+                const road = data?.routes?.[0]?.geometry?.coordinates?.map(
+                  ([ln, la]) => [la, ln] as [number, number]
+                );
+                if (road && road.length > 1) {
+                  osrmCacheRef.current.set(cacheKey, road);
+                  if (leafletMapRef.current === map) line.setLatLngs(road);
+                }
+              })
+              .catch(() => {});
+          }
+        }
       }
     }
-    renderMap();
-    return () => {
-      cancelled = true;
-      if (leafletMapRef.current) {
-        leafletMapRef.current.remove();
-        leafletMapRef.current = null;
-      }
-    };
-  }, [livePos, history, checkpoints, vehicleNumber]);
+  }, [mapReady, livePos, checkpoints, isCompleted, vehicleNumber]);
 
   const clearStoredHistory = () => {
     try {

@@ -1,16 +1,19 @@
 import { NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { getLatestPosition } from '@/lib/tracking/redisPubSub';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ token: string }> }
 ) {
   const { token } = await context.params;
   if (!token || token.length < 8) {
     return NextResponse.json({ error: 'Invalid tracking token' }, { status: 400 });
   }
+  const { searchParams } = new URL(req.url);
+  const isLiveMode = searchParams.get('mode') === 'live';
 
   const admin = createAdminClient();
   const { data: tracking, error: trackErr } = await admin
@@ -41,6 +44,63 @@ export async function GET(
       .eq('driver_id', tracking.driver_id)
       .order('sequence_order', { ascending: true }),
   ]);
+
+  // Fast path for 2s live polling: check Redis latest + single DB tail row (no 10k-row scan!)
+  if (isLiveMode) {
+    let latestPoint: {
+      latitude: number;
+      longitude: number;
+      speed_mps: number | null;
+      accuracy_meters: number | null;
+      recorded_at: string;
+      source: string;
+    } | null = null;
+
+    if (activeTrip?.id) {
+      const [redisPt, { data: dbLast }] = await Promise.all([
+        getLatestPosition('trip', activeTrip.id).catch(() => null),
+        admin
+          .from('trip_location_points')
+          .select('latitude, longitude, speed_mps, accuracy_meters, recorded_at')
+          .eq('trip_id', activeTrip.id)
+          .order('recorded_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
+
+      const dbTs = dbLast?.recorded_at ? new Date(dbLast.recorded_at).getTime() : 0;
+      const redisTs = redisPt?.recordedAt ? new Date(redisPt.recordedAt).getTime() : 0;
+
+      if (redisPt && typeof redisPt.latitude === 'number' && redisTs >= dbTs) {
+        latestPoint = {
+          latitude: redisPt.latitude,
+          longitude: redisPt.longitude,
+          speed_mps: redisPt.speedMps ?? null,
+          accuracy_meters: redisPt.accuracyMeters ?? null,
+          recorded_at: redisPt.recordedAt || new Date().toISOString(),
+          source: 'Live (Redis)',
+        };
+      } else if (dbLast) {
+        latestPoint = {
+          latitude: dbLast.latitude,
+          longitude: dbLast.longitude,
+          speed_mps: dbLast.speed_mps ?? null,
+          accuracy_meters: dbLast.accuracy_meters ?? null,
+          recorded_at: dbLast.recorded_at,
+          source: 'Server DB',
+        };
+      }
+    }
+
+    return NextResponse.json({
+      vehicleNumber: activeTrip?.vehicle_number ?? tracking.vehicle_number,
+      tripId: activeTrip?.id ?? null,
+      tripStatus: activeTrip?.status ?? null,
+      checkpoints: checkpoints ?? [],
+      latestPoint,
+      lastSeenAt: latestPoint?.recorded_at ?? null,
+    });
+  }
 
   let recentPoints: Array<{
     latitude: number;
@@ -94,6 +154,30 @@ export async function GET(
   }
 
   const lastPoint = recentPoints.length > 0 ? recentPoints[recentPoints.length - 1] : null;
+  let latestPoint: {
+    latitude: number;
+    longitude: number;
+    speed_mps: number | null;
+    accuracy_meters: number | null;
+    recorded_at: string;
+    source: string;
+  } | null = lastPoint ? { ...lastPoint, source: 'Server DB' } : null;
+
+  if (activeTrip?.id) {
+    const redisPt = await getLatestPosition('trip', activeTrip.id).catch(() => null);
+    const dbTs = lastPoint?.recorded_at ? new Date(lastPoint.recorded_at).getTime() : 0;
+    const redisTs = redisPt?.recordedAt ? new Date(redisPt.recordedAt).getTime() : 0;
+    if (redisPt && typeof redisPt.latitude === 'number' && redisTs >= dbTs) {
+      latestPoint = {
+        latitude: redisPt.latitude,
+        longitude: redisPt.longitude,
+        speed_mps: redisPt.speedMps ?? null,
+        accuracy_meters: redisPt.accuracyMeters ?? null,
+        recorded_at: redisPt.recordedAt || new Date().toISOString(),
+        source: 'Live (Redis)',
+      };
+    }
+  }
 
   return NextResponse.json({
     vehicleNumber: activeTrip?.vehicle_number ?? tracking.vehicle_number,
@@ -103,6 +187,7 @@ export async function GET(
     recentPoints,
     sampledPath,
     totalStoredPoints,
-    lastSeenAt: lastPoint?.recorded_at ?? null,
+    latestPoint,
+    lastSeenAt: latestPoint?.recorded_at ?? null,
   });
 }

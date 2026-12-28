@@ -113,6 +113,15 @@ function LoginForm() {
             {loading ? 'Signing in...' : 'Sign In to Admin Portal'}
           </button>
         </form>
+
+        <div className="mt-6 pt-4 border-t border-slate-800 text-center">
+          <a
+            href="/download"
+            className="text-xs font-medium text-amber-400 hover:text-amber-300 underline underline-offset-4"
+          >
+            Download Android APKs (Field Suite &amp; Driver v1.0.0)
+          </a>
+        </div>
       </div>
     </div>
   );
