@@ -56,6 +56,7 @@ export default async function DriversPage() {
       full_name: prof?.full_name ?? 'Driver',
       email: prof?.email ?? '—',
       phone: prof?.phone ?? null,
+      active_trip_id: active?.id ?? null,
       active_trip_status: active?.status ?? null,
       active_consignment_number: consNum,
       completed_trips_count: completedCount,

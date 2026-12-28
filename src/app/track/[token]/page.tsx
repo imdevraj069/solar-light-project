@@ -25,21 +25,23 @@ export default async function PublicTrackPage({
     notFound();
   }
 
-  const [{ data: checkpoints }, { data: activeTrip }] = await Promise.all([
-    admin
-      .from('driver_checkpoints')
-      .select('id, name, latitude, longitude, is_origin, is_destination, is_crossed, crossed_at')
-      .eq('driver_id', data.driver_id)
-      .order('sequence_order', { ascending: true }),
-    admin
-      .from('trips')
-      .select('id, vehicle_number')
-      .eq('driver_id', data.driver_id)
-      .in('status', ['active', 'assigned', 'completed'])
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-  ]);
+  const { data: activeTrip } = await admin
+    .from('trips')
+    .select('id, vehicle_number')
+    .eq('driver_id', data.driver_id)
+    .in('status', ['active', 'assigned', 'completed'])
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const cpQuery = admin
+    .from('driver_checkpoints')
+    .select('id, name, latitude, longitude, is_origin, is_destination, is_crossed, crossed_at, branch_group, is_skipped')
+    .order('sequence_order', { ascending: true });
+
+  const { data: checkpoints } = activeTrip?.id
+    ? await cpQuery.eq('trip_id', activeTrip.id)
+    : await cpQuery.eq('driver_id', data.driver_id).is('trip_id', null);
 
   return (
     <PublicTrackMap

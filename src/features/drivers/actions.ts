@@ -169,9 +169,11 @@ export async function toggleDriverTrackingAction(
 
 export async function addCheckpointAction(formData: {
   driver_id: string;
+  trip_id?: string | null;
   name: string;
   latitude: number;
   longitude: number;
+  sequence_order?: number;
   is_origin: boolean;
   is_destination: boolean;
   branch_group?: string | null;
@@ -179,35 +181,51 @@ export async function addCheckpointAction(formData: {
   const session = await requireAdmin();
   const supabase = await createClient();
 
-  // Auto-link to the driver's latest assigned or active trip so geofence auto-crossing & Vendor tracking see it
-  const { data: activeTrip } = await supabase
-    .from('trips')
-    .select('id')
-    .eq('driver_id', formData.driver_id)
-    .in('status', ['active', 'assigned'])
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  let targetTripId = formData.trip_id ?? null;
+  if (!targetTripId) {
+    // Fallback: auto-link to the driver's latest assigned or active trip
+    const { data: activeTrip } = await supabase
+      .from('trips')
+      .select('id')
+      .eq('driver_id', formData.driver_id)
+      .in('status', ['active', 'assigned'])
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    targetTripId = activeTrip?.id ?? null;
+  }
+
+  const trimmedName = formData.name.trim();
+  const branchGroup = formData.is_origin || formData.is_destination ? null : (formData.branch_group || null);
 
   const { error } = await supabase.from('driver_checkpoints').insert({
     driver_id: formData.driver_id,
-    trip_id: activeTrip?.id ?? null,
-    name: formData.name.trim(),
+    trip_id: targetTripId,
+    name: trimmedName,
     latitude: formData.latitude,
     longitude: formData.longitude,
+    sequence_order: formData.sequence_order ?? 1,
     is_origin: formData.is_origin,
     is_destination: formData.is_destination,
-    branch_group: formData.branch_group || null,
+    branch_group: branchGroup,
   });
 
   if (error) return { error: error.message };
+
+  // Keep trip origin/destination display names synced with latest route points
+  if (targetTripId && (formData.is_origin || formData.is_destination)) {
+    await supabase
+      .from('trips')
+      .update(formData.is_origin ? { origin_name: trimmedName } : { destination_name: trimmedName })
+      .eq('id', targetTripId);
+  }
 
   await supabase.from('audit_logs').insert({
     actor_id: session.userId,
     action: 'ADD_DRIVER_CHECKPOINT',
     entity_type: 'driver_checkpoints',
     entity_id: formData.driver_id,
-    metadata: { name: formData.name.trim(), is_destination: formData.is_destination },
+    metadata: { name: trimmedName, trip_id: targetTripId, is_destination: formData.is_destination, branch_group: branchGroup },
   });
 
   revalidatePath('/admin/drivers');
@@ -246,30 +264,44 @@ export async function updateCheckpointAction(formData: {
   sequence_order: number;
   is_origin: boolean;
   is_destination: boolean;
+  branch_group?: string | null;
 }) {
   const session = await requireAdmin();
   const supabase = await createClient();
 
-  const { error } = await supabase
+  const trimmedName = formData.name.trim();
+  const branchGroup = formData.is_origin || formData.is_destination ? null : (formData.branch_group || null);
+
+  const { data: updated, error } = await supabase
     .from('driver_checkpoints')
     .update({
-      name: formData.name.trim(),
+      name: trimmedName,
       latitude: formData.latitude,
       longitude: formData.longitude,
       sequence_order: formData.sequence_order,
       is_origin: formData.is_origin,
       is_destination: formData.is_destination,
+      branch_group: branchGroup,
     })
-    .eq('id', formData.id);
+    .eq('id', formData.id)
+    .select('trip_id')
+    .maybeSingle();
 
   if (error) return { error: error.message };
+
+  if (updated?.trip_id && (formData.is_origin || formData.is_destination)) {
+    await supabase
+      .from('trips')
+      .update(formData.is_origin ? { origin_name: trimmedName } : { destination_name: trimmedName })
+      .eq('id', updated.trip_id);
+  }
 
   await supabase.from('audit_logs').insert({
     actor_id: session.userId,
     action: 'UPDATE_DRIVER_CHECKPOINT',
     entity_type: 'driver_checkpoints',
     entity_id: formData.id,
-    metadata: { name: formData.name.trim(), sequence_order: formData.sequence_order },
+    metadata: { name: trimmedName, sequence_order: formData.sequence_order, branch_group: branchGroup },
   });
 
   revalidatePath('/admin/drivers');

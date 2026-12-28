@@ -8,6 +8,7 @@ import { createDriverAction, changeDriverPasswordAction, toggleDriverTrackingAct
 export interface DriverCheckpointRow {
   id: string;
   driver_id: string;
+  trip_id?: string | null;
   name: string;
   latitude: number;
   longitude: number;
@@ -15,6 +16,8 @@ export interface DriverCheckpointRow {
   is_origin: boolean;
   is_destination: boolean;
   is_crossed: boolean;
+  branch_group?: string | null;
+  is_skipped?: boolean;
 }
 
 export interface DriverRow {
@@ -29,6 +32,7 @@ export interface DriverRow {
   full_name: string;
   email: string;
   phone: string | null;
+  active_trip_id?: string | null;
   active_trip_status?: string | null;
   active_consignment_number?: string | null;
   completed_trips_count?: number;
@@ -66,6 +70,7 @@ export function DriversClient({
   const [cpLng, setCpLng] = useState('');
   const [cpOrder, setCpOrder] = useState('1');
   const [editingCpId, setEditingCpId] = useState<string | null>(null);
+  const [showPastCps, setShowPastCps] = useState(false);
   const [resolvingUrl, setResolvingUrl] = useState(false);
   const [savingCp, setSavingCp] = useState(false);
   const previewMapRef = useRef<HTMLDivElement | null>(null);
@@ -154,14 +159,18 @@ export function DriversClient({
           sequence_order: Number(cpOrder) || 1,
           is_origin: cpType === 'origin',
           is_destination: cpType === 'destination',
+          branch_group: cpType === 'checkpoint' ? (cpBranch || null) : null,
         })
       : await addCheckpointAction({
           driver_id: routeDriver.driver_id,
+          trip_id: routeDriver.active_trip_id ?? null,
           name: cpName,
           latitude: lat,
           longitude: lng,
+          sequence_order: Number(cpOrder) || 1,
           is_origin: cpType === 'origin',
           is_destination: cpType === 'destination',
+          branch_group: cpType === 'checkpoint' ? (cpBranch || null) : null,
         });
     setSavingCp(false);
     if (res.error) {
@@ -170,6 +179,7 @@ export function DriversClient({
     }
     toast.success(editingCpId ? 'Route point updated' : `${cpType} added for ${routeDriver.full_name}`);
     setEditingCpId(null);
+    setCpBranch('');
     setCpName('');
     setGmapUrl('');
     setCpLat('');
@@ -506,11 +516,22 @@ export function DriversClient({
             className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-slate-900">
-                Add Route Point: {routeDriver.full_name}
-              </h3>
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">
+                  Route Points: {routeDriver.full_name}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {routeDriver.active_consignment_number
+                    ? `Active/Assigned Consignment: ${routeDriver.active_consignment_number}`
+                    : 'No active or assigned trip yet (points saved unassigned)'}
+                </p>
+              </div>
               <button
-                onClick={() => setRouteDriver(null)}
+                onClick={() => {
+                  setRouteDriver(null);
+                  setShowPastCps(false);
+                  setEditingCpId(null);
+                }}
                 className="text-slate-500 hover:text-slate-700"
               >
                 <X className="h-5 w-5" />
@@ -523,7 +544,7 @@ export function DriversClient({
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
               >
                 <option value="origin">Origin (1 km Start Lock)</option>
-                <option value="checkpoint">Checkpoint (2 km Auto-Cross)</option>
+                <option value="checkpoint">Checkpoint (15 km Auto-Cross)</option>
                 <option value="destination">Destination (2 km Stop Lock)</option>
               </select>
               {cpType === 'checkpoint' && (
@@ -604,35 +625,79 @@ export function DriversClient({
             </form>
 
             <div className="border-t border-slate-200 pt-3 space-y-2 max-h-48 overflow-y-auto">
-              <p className="text-xs font-semibold text-slate-700">
-                Assigned Route Points (Origin → Checkpoints → Destination)
-              </p>
-              {checkpoints.filter((c) => c.driver_id === routeDriver.driver_id).length === 0 ? (
-                <p className="text-xs text-slate-500">No route points yet.</p>
-              ) : (
-                [...checkpoints]
-                  .filter((c) => c.driver_id === routeDriver.driver_id)
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-slate-700">
+                  {showPastCps
+                    ? 'All Trip Route Points (incl. Past Trips)'
+                    : 'Current Trip Route (Origin → Checkpoints → Dest)'}
+                </p>
+                {checkpoints.some(
+                  (c) =>
+                    c.driver_id === routeDriver.driver_id &&
+                    routeDriver.active_trip_id != null &&
+                    c.trip_id !== routeDriver.active_trip_id
+                ) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowPastCps((v) => !v)}
+                    className="text-[11px] font-medium text-amber-700 hover:underline shrink-0"
+                  >
+                    {showPastCps ? 'Current trip only' : 'Show past history'}
+                  </button>
+                )}
+              </div>
+              {(() => {
+                const scopedCps = checkpoints.filter((c) => {
+                  if (c.driver_id !== routeDriver.driver_id) return false;
+                  if (showPastCps) return true;
+                  if (routeDriver.active_trip_id) return c.trip_id === routeDriver.active_trip_id;
+                  return c.trip_id == null;
+                });
+                if (scopedCps.length === 0) {
+                  return (
+                    <p className="text-xs text-slate-500">
+                      No route points set for this trip yet. Add Origin, Checkpoints, and Destination above.
+                    </p>
+                  );
+                }
+                return [...scopedCps]
                   .sort((a, b) => {
                     const rank = (x: DriverCheckpointRow) =>
                       x.is_origin ? 0 : x.is_destination ? 2 : 1;
                     if (rank(a) !== rank(b)) return rank(a) - rank(b);
                     return (a.sequence_order ?? 1) - (b.sequence_order ?? 1);
                   })
-                  .map((c) => (
+                  .map((c) => {
+                    const isPast =
+                      routeDriver.active_trip_id != null &&
+                      c.trip_id !== routeDriver.active_trip_id;
+                    return (
                     <div
                       key={c.id}
-                      className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-xs"
+                      className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs ${
+                        isPast ? 'border-slate-200 bg-slate-50 opacity-75' : 'border-slate-200'
+                      }`}
                     >
                       <div>
                         <p className="font-medium text-slate-900">
                           {c.name}{' '}
                           <span className="text-[10px] uppercase text-purple-700">
-                            ({c.is_origin ? 'Origin' : c.is_destination ? 'Destination' : `Checkpoint #${c.sequence_order ?? 1}`})
+                            ({c.is_origin ? 'Origin' : c.is_destination ? 'Destination' : `CP #${c.sequence_order ?? 1}`})
                           </span>
+                          {c.branch_group && (
+                            <span className="ml-1 rounded bg-indigo-50 border border-indigo-200 px-1 py-0.5 text-[9px] font-bold text-indigo-700">
+                              Route {c.branch_group}
+                            </span>
+                          )}
+                          {isPast && (
+                            <span className="ml-1 rounded bg-slate-200 px-1 py-0.5 text-[9px] font-bold text-slate-600">
+                              Past Trip
+                            </span>
+                          )}
                         </p>
                         <p className="font-mono text-[11px] text-slate-500">
                           {c.latitude.toFixed(5)}, {c.longitude.toFixed(5)} ·{' '}
-                          {c.is_crossed ? 'Crossed' : 'Pending'}
+                          {c.is_skipped ? 'Skipped' : c.is_crossed ? 'Crossed' : 'Pending'}
                         </p>
                       </div>
                       <div className="flex items-center gap-1">
@@ -641,6 +706,7 @@ export function DriversClient({
                           onClick={() => {
                             setEditingCpId(c.id);
                             setCpType(c.is_origin ? 'origin' : c.is_destination ? 'destination' : 'checkpoint');
+                            setCpBranch((c.branch_group === 'A' || c.branch_group === 'B') ? c.branch_group : '');
                             setCpName(c.name);
                             setCpLat(String(c.latitude));
                             setCpLng(String(c.longitude));
@@ -665,8 +731,9 @@ export function DriversClient({
                         </button>
                       </div>
                     </div>
-                  ))
-              )}
+                  );
+                  });
+              })()}
             </div>
           </div>
         </div>

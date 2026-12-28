@@ -29,21 +29,23 @@ export async function GET(
     return NextResponse.json({ error: 'Tracking link not found or inactive' }, { status: 404 });
   }
 
-  const [{ data: activeTrip }, { data: checkpoints }] = await Promise.all([
-    admin
-      .from('trips')
-      .select('id, vehicle_number, status')
-      .eq('driver_id', tracking.driver_id)
-      .in('status', ['active', 'assigned', 'completed'])
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-    admin
-      .from('driver_checkpoints')
-      .select('id, name, latitude, longitude, is_origin, is_destination, is_crossed, crossed_at, branch_group, is_skipped')
-      .eq('driver_id', tracking.driver_id)
-      .order('sequence_order', { ascending: true }),
-  ]);
+  const { data: activeTrip } = await admin
+    .from('trips')
+    .select('id, vehicle_number, status')
+    .eq('driver_id', tracking.driver_id)
+    .in('status', ['active', 'assigned', 'completed'])
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const cpQuery = admin
+    .from('driver_checkpoints')
+    .select('id, name, latitude, longitude, is_origin, is_destination, is_crossed, crossed_at, branch_group, is_skipped')
+    .order('sequence_order', { ascending: true });
+
+  const { data: checkpoints } = activeTrip?.id
+    ? await cpQuery.eq('trip_id', activeTrip.id)
+    : await cpQuery.eq('driver_id', tracking.driver_id).is('trip_id', null);
 
   // Fast path for 2s live polling: check Redis latest + single DB tail row (no 10k-row scan!)
   if (isLiveMode) {
