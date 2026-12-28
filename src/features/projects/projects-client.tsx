@@ -1,9 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { FolderPlus, MapPinPlus, Building2, Loader2, Pencil, X } from 'lucide-react';
+import { FolderPlus, MapPinPlus, Building2, Loader2, Pencil, X, Plus, Trash2, ClipboardCheck } from 'lucide-react';
 import { toast } from 'sonner';
-import type { Project, Village } from '@/types/database';
+import type { Project, ProjectChecklistItem, Village } from '@/types/database';
 import { createProjectAction, updateProjectAction, createVillageAction } from './actions';
 
 interface ProjectsClientProps {
@@ -42,6 +42,9 @@ export function ProjectsClient({
   const [editWhUrl, setEditWhUrl] = useState('');
   const [editWhLat, setEditWhLat] = useState('');
   const [editWhLng, setEditWhLng] = useState('');
+  const [editChecklist, setEditChecklist] = useState<ProjectChecklistItem[]>([]);
+  const [newCheckLabel, setNewCheckLabel] = useState('');
+  const [newCheckRequired, setNewCheckRequired] = useState(false);
   const [resolvingWh, setResolvingWh] = useState(false);
   const [savingProject, setSavingProject] = useState(false);
 
@@ -85,6 +88,7 @@ export function ProjectsClient({
       warehouse_name: editWhName.trim() || undefined,
       warehouse_latitude: editWhLat.trim() ? Number(editWhLat.trim()) : null,
       warehouse_longitude: editWhLng.trim() ? Number(editWhLng.trim()) : null,
+      dispatch_checklist_config: editChecklist,
     });
     setSavingProject(false);
     if (res.error) {
@@ -251,6 +255,12 @@ export function ProjectsClient({
                         setEditingProject(p);
                         setEditPName(p.name);
                         setEditPCode(p.code ?? '');
+                        setEditWhName(p.warehouse_name ?? '');
+                        setEditWhLat(p.warehouse_latitude != null ? String(p.warehouse_latitude) : '');
+                        setEditWhLng(p.warehouse_longitude != null ? String(p.warehouse_longitude) : '');
+                        setEditChecklist(Array.isArray(p.dispatch_checklist_config) ? p.dispatch_checklist_config : []);
+                        setNewCheckLabel('');
+                        setNewCheckRequired(false);
                       }}
                       className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-amber-400"
                       title="Edit project"
@@ -331,7 +341,7 @@ export function ProjectsClient({
 
       {editingProject && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold text-slate-900">Edit Project</h3>
               <button
@@ -429,6 +439,100 @@ export function ProjectsClient({
                     />
                   </div>
                 )}
+              </div>
+              <div className="border-t border-slate-200 pt-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <ClipboardCheck className="h-3.5 w-3.5 text-amber-600" />
+                    Pre-Dispatch Photo Checklist (Project-Specific)
+                  </label>
+                  <span className="text-[10px] font-medium text-slate-500">
+                    {editChecklist.length === 0 ? 'Blank · Optional' : `${editChecklist.length} item(s)`}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Leave empty for no pre-dispatch photo requirement. Added items default to Optional unless marked Mandatory.
+                </p>
+
+                {editChecklist.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+                    No checklist items configured for this project.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {editChecklist.map((item, idx) => (
+                      <div key={item.key} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs">
+                        <span className="flex-1 text-slate-800 truncate">
+                          {idx + 1}. {item.label}
+                        </span>
+                        <label className="flex items-center gap-1 text-[10px] font-medium text-slate-600 shrink-0 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={item.required === true}
+                            onChange={(e) =>
+                              setEditChecklist((prev) =>
+                                prev.map((it) =>
+                                  it.key === item.key ? { ...it, required: e.target.checked } : it
+                                )
+                              )
+                            }
+                            className="h-3.5 w-3.5 rounded border-slate-300"
+                          />
+                          Mandatory
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditChecklist((prev) => prev.filter((it) => it.key !== item.key))
+                          }
+                          className="text-rose-500 hover:text-rose-700 p-0.5"
+                          title="Remove item"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2">
+                  <input
+                    placeholder="Add checklist item (e.g. Box seal intact)"
+                    value={newCheckLabel}
+                    onChange={(e) => setNewCheckLabel(e.target.value)}
+                    className="flex-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900"
+                  />
+                  <label className="flex items-center gap-1 text-[10px] font-medium text-slate-600 shrink-0 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newCheckRequired}
+                      onChange={(e) => setNewCheckRequired(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-slate-300"
+                    />
+                    Req
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const label = newCheckLabel.trim();
+                      if (label.length < 2) return;
+                      const slug = label
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]+/g, '_')
+                        .replace(/^_|_$/g, '')
+                        .slice(0, 32);
+                      const key = editChecklist.some((x) => x.key === slug)
+                        ? `${slug}_${Date.now().toString(36)}`
+                        : (slug || `item_${Date.now().toString(36)}`);
+                      setEditChecklist((prev) => [...prev, { key, label, required: newCheckRequired }]);
+                      setNewCheckLabel('');
+                      setNewCheckRequired(false);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 shrink-0"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add
+                  </button>
+                </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button

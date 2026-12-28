@@ -14,7 +14,7 @@ export default async function ConsignmentsPage() {
   ] = await Promise.all([
     supabase
       .from('supply_packages')
-      .select('id, status, projects(name, code), trader:organizations!supply_packages_trader_org_id_fkey(name), vendor:organizations!supply_packages_vendor_org_id_fkey(name)')
+      .select('id, status, projects(name, code, dispatch_checklist_config), trader:organizations!supply_packages_trader_org_id_fkey(name), vendor:organizations!supply_packages_vendor_org_id_fkey(name)')
       .order('created_at', { ascending: false }),
     supabase
       .from('consignments')

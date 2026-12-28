@@ -5,6 +5,12 @@ import { z } from 'zod';
 import { requireAdmin } from '@/lib/auth/dal';
 import { createClient } from '@/lib/supabase/server';
 
+const checklistItemSchema = z.object({
+  key: z.string().min(1),
+  label: z.string().min(2),
+  required: z.boolean().optional(),
+});
+
 const projectSchema = z.object({
   name: z.string().min(2, 'Project name is required'),
   code: z.string().min(2, 'Project code is required'),
@@ -13,6 +19,7 @@ const projectSchema = z.object({
   warehouse_name: z.string().optional(),
   warehouse_latitude: z.number().finite().nullable().optional(),
   warehouse_longitude: z.number().finite().nullable().optional(),
+  dispatch_checklist_config: z.array(checklistItemSchema).optional(),
 });
 
 const villageSchema = z.object({
@@ -73,6 +80,7 @@ export async function updateProjectAction(formData: {
   warehouse_name?: string;
   warehouse_latitude?: number | null;
   warehouse_longitude?: number | null;
+  dispatch_checklist_config?: Array<{ key: string; label: string; required?: boolean }>;
 }) {
   const session = await requireAdmin();
   const parsed = projectSchema.safeParse(formData);
@@ -80,16 +88,21 @@ export async function updateProjectAction(formData: {
     return { error: parsed.error.issues[0]?.message ?? 'Invalid project data' };
   }
 
+  const updatePayload: Record<string, unknown> = {
+    name: parsed.data.name.trim(),
+    code: parsed.data.code.trim().toUpperCase(),
+    warehouse_name: parsed.data.warehouse_name?.trim() || null,
+    warehouse_latitude: parsed.data.warehouse_latitude ?? null,
+    warehouse_longitude: parsed.data.warehouse_longitude ?? null,
+  };
+  if (parsed.data.dispatch_checklist_config !== undefined) {
+    updatePayload.dispatch_checklist_config = parsed.data.dispatch_checklist_config;
+  }
+
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('projects')
-    .update({
-      name: parsed.data.name.trim(),
-      code: parsed.data.code.trim().toUpperCase(),
-      warehouse_name: parsed.data.warehouse_name?.trim() || null,
-      warehouse_latitude: parsed.data.warehouse_latitude ?? null,
-      warehouse_longitude: parsed.data.warehouse_longitude ?? null,
-    })
+    .update(updatePayload)
     .eq('id', formData.id)
     .select()
     .single();
@@ -105,6 +118,7 @@ export async function updateProjectAction(formData: {
   });
 
   revalidatePath('/admin/projects');
+  revalidatePath('/admin/consignments');
   return { data };
 }
 

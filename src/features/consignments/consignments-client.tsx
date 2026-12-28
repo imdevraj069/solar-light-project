@@ -9,18 +9,13 @@ import {
 } from './actions';
 import { abortTripAndReplaceAction } from '../drivers/actions';
 
-const REQUIRED_DISPATCH_CHECKLIST = [
-  { key: 'sticker_50ah', label: 'The 50Ah sticker must be on each box.' },
-  { key: 'battery_stuck', label: 'The battery should be stuck in the box and should not be taken out easily.' },
-  { key: 'battery_face_upside', label: 'The battery face must be upside while loading.' },
-  { key: 'branding_ongc_sunboard', label: 'The branding plate should mention ONGC and the Sunboard material.' },
-] as const;
+import type { ProjectChecklistItem } from '@/types/database';
 
 interface OptionItem { id: string; label: string; }
 interface PackageRow {
   id: string;
   status: string;
-  projects?: { name: string; code: string } | null;
+  projects?: { name: string; code: string; dispatch_checklist_config?: ProjectChecklistItem[] | null } | null;
   trader?: { name: string } | null;
   vendor?: { name: string } | null;
 }
@@ -77,6 +72,7 @@ interface EwayDocRow {
 }
 interface ConsignmentRow {
   id: string;
+  supply_package_id?: string | null;
   consignment_number: string;
   driver_id?: string | null;
   vehicle_number: string | null;
@@ -159,14 +155,26 @@ export function ConsignmentsClient({
     });
   }, [consignments, statusFilter, search]);
 
-  function buildVerifiedChecklistPayload(target: ConsignmentRow | null): VerifiedChecklistItem[] {
+  function getProjectChecklistConfig(target: ConsignmentRow | null): ProjectChecklistItem[] {
+    if (!target?.supply_package_id) return [];
+    const pkg = packages.find((p) => p.id === target.supply_package_id);
+    return Array.isArray(pkg?.projects?.dispatch_checklist_config)
+      ? pkg!.projects!.dispatch_checklist_config!
+      : [];
+  }
+
+  function buildVerifiedChecklistPayload(target: ConsignmentRow | null): Array<VerifiedChecklistItem & { required: boolean }> {
+    const config = getProjectChecklistConfig(target);
     const saved = Array.isArray(target?.dispatch_checklist) ? target!.dispatch_checklist! : [];
-    return REQUIRED_DISPATCH_CHECKLIST.map((item) => {
+    const keysSeen = new Set<string>();
+    const rows: Array<VerifiedChecklistItem & { required: boolean }> = config.map((item) => {
+      keysSeen.add(item.key);
       const existing = saved.find((s) => s.key === item.key);
       const local = adminChecks[item.key];
       return {
         key: item.key,
         label: item.label,
+        required: item.required === true,
         drive_file_id: existing?.drive_file_id ?? '',
         image_url: existing?.image_url ?? (existing?.drive_file_id ? `https://drive.google.com/file/d/${existing.drive_file_id}/view` : ''),
         uploaded_by: existing?.uploaded_by ?? null,
@@ -175,6 +183,23 @@ export function ConsignmentsClient({
         admin_note: local ? local.note : (existing?.admin_note ?? ''),
       };
     });
+    // Preserve any historical uploaded checklist items not in current project config (optional/read-only)
+    for (const s of saved) {
+      if (keysSeen.has(s.key) || !s.drive_file_id) continue;
+      const local = adminChecks[s.key];
+      rows.push({
+        key: s.key,
+        label: s.label || s.key,
+        required: false,
+        drive_file_id: s.drive_file_id,
+        image_url: s.image_url ?? `https://drive.google.com/file/d/${s.drive_file_id}/view`,
+        uploaded_by: s.uploaded_by ?? null,
+        uploaded_at: s.uploaded_at ?? null,
+        admin_checked: local ? local.checked : Boolean(s.admin_checked),
+        admin_note: local ? local.note : (s.admin_note ?? ''),
+      });
+    }
+    return rows;
   }
 
   async function handleCreatePackage(e: React.FormEvent) {
@@ -196,9 +221,9 @@ export function ConsignmentsClient({
     const plannedTrips = (inspectTarget.trips ?? []).filter((t) => ['planned', 'assigned'].includes(t.status));
     if (plannedTrips.length === 0 && !driverId) return;
     const verifiedChecklist = buildVerifiedChecklistPayload(inspectTarget);
-    const pendingItems = verifiedChecklist.filter((c) => !c.drive_file_id || !c.admin_checked);
-    if (pendingItems.length > 0) {
-      setMsg(`Complete all 4 verification checklist items before approving (${pendingItems.length} pending).`);
+    const pendingRequired = verifiedChecklist.filter((c) => c.required && (!c.drive_file_id || !c.admin_checked));
+    if (pendingRequired.length > 0) {
+      setMsg(`Complete all mandatory checklist items before approving (${pendingRequired.length} pending).`);
       return;
     }
     setBusy(true);
@@ -343,6 +368,8 @@ export function ConsignmentsClient({
               const activeTrips = (c.trips ?? []).filter((t) => ['assigned', 'active'].includes(t.status));
               const hasEway = Boolean(c.eway_bill_no || (c.eway_bill_documents?.length ?? 0) > 0);
               const hasVideo = Boolean(c.loading_video_drive_id || (c.trips ?? []).some((t) => t.loading_video_drive_id));
+              const projChecklistCfg = getProjectChecklistConfig(c);
+              const checklistTotal = projChecklistCfg.length;
               const checklistDone = Array.isArray(c.dispatch_checklist)
                 ? c.dispatch_checklist.filter((x) => x.drive_file_id).length
                 : 0;
@@ -405,8 +432,15 @@ export function ConsignmentsClient({
                     <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium ${hasEway ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-slate-50 border-slate-200 text-slate-500'}`}>
                       <FileText className="h-3 w-3" /> E-Way Bill: {hasEway ? '✓' : 'Missing'}
                     </span>
-                    <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium ${checklistDone === 4 ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
-                      <ClipboardCheck className="h-3 w-3" /> Checklist: {checklistDone}/4
+                    <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium ${
+                      checklistTotal === 0
+                        ? 'bg-slate-50 border-slate-200 text-slate-500'
+                        : checklistDone >= checklistTotal
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        : 'bg-amber-50 border-amber-200 text-amber-800'
+                    }`}>
+                      <ClipboardCheck className="h-3 w-3" />{' '}
+                      {checklistTotal === 0 ? 'Checklist: None' : `Checklist: ${checklistDone}/${checklistTotal}`}
                     </span>
                     <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-medium ${hasVideo ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-slate-50 border-slate-200 text-slate-500'}`}>
                       <Video className="h-3 w-3" /> Video: {hasVideo ? '✓' : 'Missing'}
@@ -775,32 +809,41 @@ export function ConsignmentsClient({
               </div>
             )}
 
-            {/* Pre-Dispatch Verification Checklist (Trader Photos → Admin Check) */}
+            {/* Pre-Dispatch Verification Checklist (Project-Specific, Default Blank & Optional) */}
             {(() => {
               const items = buildVerifiedChecklistPayload(inspectTarget);
-              const verifiedCount = items.filter((it) => Boolean(it.drive_file_id) && it.admin_checked).length;
-              const allReady = verifiedCount === REQUIRED_DISPATCH_CHECKLIST.length;
+              const requiredItems = items.filter((it) => it.required);
+              const verifiedRequired = requiredItems.filter((it) => Boolean(it.drive_file_id) && it.admin_checked).length;
+              const verifiedAny = items.filter((it) => Boolean(it.drive_file_id) && it.admin_checked).length;
+              const allReady = verifiedRequired === requiredItems.length;
               return (
                 <>
-                  <div className="rounded-lg border border-amber-200 bg-amber-50/40 p-3 space-y-2.5">
+                  <div className={`rounded-lg border p-3 space-y-2.5 ${items.length === 0 ? 'border-slate-200 bg-slate-50/70' : 'border-amber-200 bg-amber-50/40'}`}>
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <h4 className="text-xs font-bold text-slate-900">
-                          Mandatory Pre-Dispatch Verification Checklist
+                          Pre-Dispatch Verification Checklist {requiredItems.length > 0 ? '(Project Configured)' : '(Optional)'}
                         </h4>
                         <p className="text-[11px] text-slate-600">
-                          Review each Trader-uploaded photo and check the box to confirm before dispatch.
+                          {items.length === 0
+                            ? 'No pre-dispatch checklist configured for this project. Photos are optional and do not block dispatch.'
+                            : 'Configured per project under Admin → Projects. Only items marked Mandatory block dispatch.'}
                         </p>
                       </div>
                       <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold shrink-0 ${
                           allReady ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
                         }`}
                       >
-                        {verifiedCount} / 4 Verified
+                        {items.length === 0
+                          ? 'Not Required'
+                          : requiredItems.length > 0
+                          ? `${verifiedRequired} / ${requiredItems.length} Mandatory`
+                          : `${verifiedAny} / ${items.length} Optional`}
                       </span>
                     </div>
 
+                    {items.length > 0 && (
                     <div className="space-y-2">
                       {items.map((item, idx) => {
                         const hasPhoto = Boolean(item.drive_file_id);
@@ -829,7 +872,10 @@ export function ConsignmentsClient({
                                   className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600"
                                 />
                                 <span className="font-medium text-slate-900">
-                                  {idx + 1}. {item.label}
+                                  {idx + 1}. {item.label}{' '}
+                                  <span className={`ml-1 rounded px-1 py-0.5 text-[9px] font-bold uppercase ${item.required ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-600'}`}>
+                                    {item.required ? 'Mandatory' : 'Optional'}
+                                  </span>
                                 </span>
                               </label>
 
@@ -843,8 +889,9 @@ export function ConsignmentsClient({
                                   <ExternalLink className="h-3 w-3" /> View Photo
                                 </a>
                               ) : (
-                                <span className="inline-flex items-center gap-1 rounded bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
-                                  <AlertTriangle className="h-3 w-3" /> Trader Photo Missing
+                                <span className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold ${item.required ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-500'}`}>
+                                  {item.required && <AlertTriangle className="h-3 w-3" />}
+                                  {item.required ? 'Trader Photo Missing' : 'No Photo (Optional)'}
                                 </span>
                               )}
                             </div>
@@ -868,6 +915,7 @@ export function ConsignmentsClient({
                         );
                       })}
                     </div>
+                    )}
                   </div>
 
                   <p className="text-[11px] text-slate-500">

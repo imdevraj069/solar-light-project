@@ -33,12 +33,22 @@ export interface UserRoleRow {
   created_at: string;
 }
 
+export interface ProjectChecklistItem {
+  key: string;
+  label: string;
+  required?: boolean;
+}
+
 export interface Project {
   id: string;
   name: string;
   code: string;
   district: string | null;
   state: string | null;
+  warehouse_name?: string | null;
+  warehouse_latitude?: number | null;
+  warehouse_longitude?: number | null;
+  dispatch_checklist_config?: ProjectChecklistItem[] | null;
   status: 'active' | 'inactive' | 'completed';
   created_at: string;
 }

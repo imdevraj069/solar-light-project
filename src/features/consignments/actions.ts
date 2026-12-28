@@ -107,13 +107,6 @@ export interface VerifiedChecklistItem {
   admin_note?: string;
 }
 
-const REQUIRED_CHECKLIST_KEYS = [
-  'sticker_50ah',
-  'battery_stuck',
-  'battery_face_upside',
-  'branding_ongc_sunboard',
-] as const;
-
 export async function approveConsignmentDispatchAction(formData: {
   consignmentId: string;
   driverId?: string;
@@ -131,14 +124,37 @@ export async function approveConsignmentDispatchAction(formData: {
   const session = await requireAdmin();
   const supabase = await createClient();
 
+  // Read project-specific checklist config dynamically (default: [] — blank & NOT mandatory)
+  const { data: consMeta } = await supabase
+    .from('consignments')
+    .select('supply_packages(projects(dispatch_checklist_config, warehouse_name, warehouse_latitude, warehouse_longitude))')
+    .eq('id', formData.consignmentId)
+    .maybeSingle();
+
+  const metaProj = (consMeta as {
+    supply_packages?: {
+      projects?: {
+        dispatch_checklist_config?: Array<{ key: string; label: string; required?: boolean }> | null;
+        warehouse_name?: string | null;
+        warehouse_latitude?: number | null;
+        warehouse_longitude?: number | null;
+      } | null;
+    } | null;
+  } | null)?.supply_packages?.projects;
+
+  const projectConfig = Array.isArray(metaProj?.dispatch_checklist_config)
+    ? metaProj!.dispatch_checklist_config!
+    : [];
+  const requiredKeys = projectConfig.filter((i) => i.required === true).map((i) => i.key);
+
   const checklist = formData.verifiedChecklist ?? [];
-  const missingOrUnchecked = REQUIRED_CHECKLIST_KEYS.filter((k) => {
+  const missingOrUnchecked = requiredKeys.filter((k) => {
     const row = checklist.find((c) => c.key === k);
     return !row || !row.drive_file_id || row.admin_checked !== true;
   });
   if (missingOrUnchecked.length > 0) {
     return {
-      error: `All 4 pre-dispatch checklist photos must be uploaded by the Trader and checked by Admin before approving (${missingOrUnchecked.length} pending).`,
+      error: `Mandatory project checklist photos must be uploaded by the Trader and checked by Admin before approving (${missingOrUnchecked.length} pending).`,
     };
   }
 
@@ -166,27 +182,10 @@ export async function approveConsignmentDispatchAction(formData: {
   let autoDestLat = formData.destinationLat ?? null;
   let autoDestLng = formData.destinationLng ?? null;
 
-  if (autoDestLat == null || autoDestLng == null) {
-    const { data: consProj } = await supabase
-      .from('consignments')
-      .select('supply_packages(projects(warehouse_name, warehouse_latitude, warehouse_longitude))')
-      .eq('id', formData.consignmentId)
-      .maybeSingle();
-    const sp = (consProj as {
-      supply_packages?: {
-        projects?: {
-          warehouse_name?: string | null;
-          warehouse_latitude?: number | null;
-          warehouse_longitude?: number | null;
-        } | null;
-      } | null;
-    } | null)?.supply_packages;
-    const proj = sp?.projects;
-    if (proj?.warehouse_latitude != null && proj?.warehouse_longitude != null) {
-      autoDestName = autoDestName ?? proj.warehouse_name ?? 'Project Warehouse';
-      autoDestLat = proj.warehouse_latitude;
-      autoDestLng = proj.warehouse_longitude;
-    }
+  if ((autoDestLat == null || autoDestLng == null) && metaProj?.warehouse_latitude != null && metaProj?.warehouse_longitude != null) {
+    autoDestName = autoDestName ?? metaProj.warehouse_name ?? 'Project Warehouse';
+    autoDestLat = metaProj.warehouse_latitude;
+    autoDestLng = metaProj.warehouse_longitude;
   }
 
   const { data: tripId, error } = await supabase.rpc('approve_consignment_dispatch', {
