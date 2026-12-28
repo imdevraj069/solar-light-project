@@ -382,55 +382,39 @@ export function AnalyticsDashboard() {
           <div className="h-64 w-full">
             {data && data.surveyTrend.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={data.surveyTrend}>
-                  <defs>
-                    <linearGradient id="gradApproved" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#059669" stopOpacity={0.28} />
-                      <stop offset="95%" stopColor="#059669" stopOpacity={0.02} />
-                    </linearGradient>
-                    <linearGradient id="gradPending" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
+                <BarChart data={data.surveyTrend} barCategoryGap="24%">
                   <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                  <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} />
                   <YAxis tick={{ fontSize: 11, fill: '#64748b' }} allowDecimals={false} axisLine={false} tickLine={false} />
-                  <Tooltip content={<DarkTooltip />} />
+                  <Tooltip content={<DarkTooltip />} cursor={{ fill: '#f1f5f9' }} />
                   {series.approved && (
-                    <Area
-                      type="monotone"
+                    <Bar
                       dataKey="approved"
-                      stackId="1"
-                      stroke="#059669"
-                      strokeWidth={2}
-                      fill="url(#gradApproved)"
+                      stackId="status"
+                      fill="#059669"
+                      radius={[0, 0, 0, 0]}
                       name="Approved"
                     />
                   )}
                   {series.pending && (
-                    <Area
-                      type="monotone"
+                    <Bar
                       dataKey="pending"
-                      stackId="1"
-                      stroke="#f59e0b"
-                      strokeWidth={2}
-                      fill="url(#gradPending)"
+                      stackId="status"
+                      fill="#f59e0b"
+                      radius={[0, 0, 0, 0]}
                       name="Pending"
                     />
                   )}
                   {series.rejected && (
-                    <Area
-                      type="monotone"
+                    <Bar
                       dataKey="rejected"
-                      stackId="1"
-                      stroke="#e11d48"
-                      strokeWidth={2}
-                      fill="#ffe4e6"
+                      stackId="status"
+                      fill="#e11d48"
+                      radius={[4, 4, 0, 0]}
                       name="Rejected"
                     />
                   )}
-                </AreaChart>
+                </BarChart>
               </ResponsiveContainer>
             ) : (
               <EmptyChart label={loading ? 'Loading trend…' : 'No survey data for this range'} />
