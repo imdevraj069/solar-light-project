@@ -71,12 +71,16 @@ export async function GET(
     projectMap.set(pid, cur);
   }
 
-  // Filter shifts by dateParam (default: most recent shift's date)
+  // Convert UTC timestamps to IST (Asia/Kolkata) YYYY-MM-DD so 12:00–5:29 AM IST stays on today's date
+  const toIstDate = (iso: string) =>
+    new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+  // Filter shifts by dateParam (default: most recent shift's IST date)
   const availableDates = Array.from(
-    new Set(shifts.map((sh) => String(sh.started_at).slice(0, 10)))
+    new Set(shifts.map((sh) => toIstDate(String(sh.started_at))))
   );
-  const selectedDate = dateParam || availableDates[0] || new Date().toISOString().slice(0, 10);
-  const dayShifts = shifts.filter((sh) => String(sh.started_at).slice(0, 10) === selectedDate);
+  const selectedDate = dateParam || availableDates[0] || toIstDate(new Date().toISOString());
+  const dayShifts = shifts.filter((sh) => toIstDate(String(sh.started_at)) === selectedDate);
   const dayShiftIds = dayShifts.map((sh) => sh.id as string);
 
   let points: Array<{ lat: number; lng: number; accuracy_m: number | null; speed_mps: number | null; recorded_at: string; shift_id: string }> = [];
