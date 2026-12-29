@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { UserPlus, Loader2, ShieldCheck, ShieldOff, Pencil, KeyRound, Trash2, X, MapPin } from 'lucide-react';
 import { toast } from 'sonner';
@@ -345,6 +346,13 @@ export function AgentsClient({
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right space-x-2">
+                        <Link
+                          href={`/admin/agents/${agent.id}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+                        >
+                          <MapPin className="h-3.5 w-3.5 text-emerald-600" />
+                          View Details
+                        </Link>
                         <button
                           onClick={() => {
                             setEditingAgent(agent);
