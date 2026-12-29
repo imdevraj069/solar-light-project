@@ -98,9 +98,11 @@ export function AgentDetailClient({ agentId }: { agentId: string }) {
     return () => window.clearInterval(timer);
   }, [date, load]);
 
-  // Initialize Leaflet ONCE
+  const hasData = Boolean(data);
+
+  // Initialize Leaflet ONCE after the map container mounts
   useEffect(() => {
-    if (!mapRef.current || leafletMapRef.current) return;
+    if (!hasData || !mapRef.current || leafletMapRef.current) return;
     let cancelled = false;
     (async () => {
       const L = (await import("leaflet")).default;
@@ -122,7 +124,7 @@ export function AgentDetailClient({ agentId }: { agentId: string }) {
         liveMarkerRef.current = null;
       }
     };
-  }, []);
+  }, [hasData]);
 
   // Smooth in-place polyline & marker updates
   useEffect(() => {
