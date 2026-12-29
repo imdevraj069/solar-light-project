@@ -70,7 +70,7 @@ export default function DownloadPage() {
                   <Truck className="h-5 w-5" />
                 </div>
                 <span className="rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-1 text-[11px] font-bold text-emerald-300">
-                  NEW · v1.0.0
+                  NEW · v1.1.0
                 </span>
               </div>
               <div>
@@ -92,7 +92,7 @@ export default function DownloadPage() {
               className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-3 text-sm font-bold text-slate-950 hover:bg-emerald-400 transition"
             >
               <Download className="h-4 w-4" />
-              Download Driver App (v1.0.0)
+              Download Driver App (v1.1.0)
             </a>
           </div>
         </div>

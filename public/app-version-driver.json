@@ -1,6 +1,6 @@
 {
-  "latestVersion": "1.0.0",
+  "latestVersion": "1.1.0",
   "minSupportedVersion": "1.0.0",
   "downloadUrl": "https://ssprojectmanagementhub.vercel.app/suryasangam-driver-v1.apk",
-  "releaseNotes": "SuryaSangam Driver v1.0.0: 3-second live GPS tracking, auto JWT refresh, duplicate-ping lock, guided Location & Battery readiness setup, Google Maps navigation, Help/SOS, and Policies."
+  "releaseNotes": "SuryaSangam Driver v1.1.0: Auto-starts live GPS tracking automatically after phone reboot or switch-off/on whenever a trip is active."
 }
