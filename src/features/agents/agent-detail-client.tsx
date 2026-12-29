@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { MapPin, Navigation, RefreshCw } from "lucide-react";
+import "leaflet/dist/leaflet.css";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { LocateFixed, MapPin, Navigation, RefreshCw } from "lucide-react";
 
 interface Point {
   lat: number;
@@ -49,81 +50,168 @@ export function AgentDetailClient({ agentId }: { agentId: string }) {
   const [date, setDate] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [projectFilter, setProjectFilter] = useState<string>("all");
+
   const mapRef = useRef<HTMLDivElement | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const LRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const leafletMapRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const polylineRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const startMarkerRef = useRef<any>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const liveMarkerRef = useRef<any>(null);
+  const hasFittedRef = useRef(false);
+  const inFlightRef = useRef(false);
 
-  async function load(targetDate?: string) {
-    setLoading(true);
-    try {
-      const qs = targetDate ? `?date=${encodeURIComponent(targetDate)}` : "";
-      const res = await fetch(`/api/admin/agents/${agentId}${qs}`, { cache: "no-store" });
-      if (!res.ok) return;
-      const json = (await res.json()) as AgentPayload;
-      setData(json);
-      if (!targetDate) setDate(json.selectedDate);
-    } finally {
-      setLoading(false);
-    }
-  }
+  const load = useCallback(
+    async (targetDate?: string, silent = false) => {
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
+      if (!silent) setLoading(true);
+      try {
+        const qs = targetDate ? `?date=${encodeURIComponent(targetDate)}` : "";
+        const res = await fetch(`/api/admin/agents/${agentId}${qs}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const json = (await res.json()) as AgentPayload;
+        setData(json);
+        if (!targetDate) setDate(json.selectedDate);
+      } finally {
+        inFlightRef.current = false;
+        if (!silent) setLoading(false);
+      }
+    },
+    [agentId]
+  );
 
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agentId]);
+  }, [load]);
 
+  // Silent 5s live polling (matching Driver tracking feel without reloading the page/map)
   useEffect(() => {
-    if (!data || !mapRef.current) return;
+    if (!date) return;
+    const timer = window.setInterval(() => {
+      void load(date, true);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [date, load]);
+
+  // Initialize Leaflet ONCE
+  useEffect(() => {
+    if (!mapRef.current || leafletMapRef.current) return;
     let cancelled = false;
     (async () => {
       const L = (await import("leaflet")).default;
-      if (cancelled || !mapRef.current) return;
-      if (leafletMapRef.current) {
-        leafletMapRef.current.remove();
-        leafletMapRef.current = null;
-      }
-      const pts = data.points;
-      const center: [number, number] = pts.length ? [pts[0].lat, pts[0].lng] : [26.8467, 80.9462];
-      const map = L.map(mapRef.current).setView(center, pts.length ? 14 : 6);
-      leafletMapRef.current = map;
-
+      if (cancelled || !mapRef.current || leafletMapRef.current) return;
+      LRef.current = L;
+      const map = L.map(mapRef.current).setView([26.8467, 80.9462], 6);
       L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
         attribution: "&copy; OpenStreetMap",
       }).addTo(map);
-
-      if (pts.length > 0) {
-        const latlngs: [number, number][] = pts.map((p) => [p.lat, p.lng]);
-        const line = L.polyline(latlngs, { color: "#16a34a", weight: 4, opacity: 0.9 }).addTo(map);
-        L.circleMarker(latlngs[0], { radius: 6, color: "#15803d", fillColor: "#22c55e", fillOpacity: 1 })
-          .bindPopup("Shift Start")
-          .addTo(map);
-        L.circleMarker(latlngs[latlngs.length - 1], { radius: 7, color: "#07355E", fillColor: "#F3BC1C", fillOpacity: 1 })
-          .bindPopup("Latest Point")
-          .addTo(map);
-        map.fitBounds(line.getBounds(), { padding: [30, 30] });
-      }
+      leafletMapRef.current = map;
     })();
     return () => {
       cancelled = true;
+      if (leafletMapRef.current) {
+        leafletMapRef.current.remove();
+        leafletMapRef.current = null;
+        polylineRef.current = null;
+        startMarkerRef.current = null;
+        liveMarkerRef.current = null;
+      }
     };
+  }, []);
+
+  // Smooth in-place polyline & marker updates
+  useEffect(() => {
+    const map = leafletMapRef.current;
+    const L = LRef.current;
+    if (!map || !L || !data) return;
+
+    const pts = data.points;
+    if (pts.length === 0) {
+      if (polylineRef.current) { polylineRef.current.remove(); polylineRef.current = null; }
+      if (startMarkerRef.current) { startMarkerRef.current.remove(); startMarkerRef.current = null; }
+      if (liveMarkerRef.current) { liveMarkerRef.current.remove(); liveMarkerRef.current = null; }
+      return;
+    }
+
+    const latlngs: [number, number][] = pts.map((p) => [p.lat, p.lng]);
+    const latest = pts[pts.length - 1];
+
+    if (polylineRef.current) {
+      polylineRef.current.setLatLngs(latlngs);
+    } else {
+      polylineRef.current = L.polyline(latlngs, { color: "#16a34a", weight: 4, opacity: 0.9 }).addTo(map);
+    }
+
+    if (startMarkerRef.current) {
+      startMarkerRef.current.setLatLng(latlngs[0]);
+    } else {
+      startMarkerRef.current = L.circleMarker(latlngs[0], {
+        radius: 6,
+        color: "#15803d",
+        fillColor: "#22c55e",
+        fillOpacity: 1,
+      })
+        .bindPopup("Shift Start")
+        .addTo(map);
+    }
+
+    const liveIcon = L.divIcon({
+      className: "agent-live-marker",
+      html: `<div style="width:18px;height:18px;border-radius:9999px;background:#07355E;border:3px solid #F3BC1C;box-shadow:0 0 0 6px rgba(243,188,28,0.28);"></div>`,
+      iconSize: [18, 18],
+      iconAnchor: [9, 9],
+    });
+
+    if (liveMarkerRef.current) {
+      liveMarkerRef.current.setLatLng(latlngs[latlngs.length - 1]);
+    } else {
+      liveMarkerRef.current = L.marker(latlngs[latlngs.length - 1], { icon: liveIcon })
+        .bindPopup(`Latest Point · ${new Date(latest.recorded_at).toLocaleTimeString("en-IN")}`)
+        .addTo(map);
+    }
+
+    if (!hasFittedRef.current && polylineRef.current) {
+      map.fitBounds(polylineRef.current.getBounds(), { padding: [36, 36] });
+      hasFittedRef.current = true;
+    }
   }, [data]);
+
+  const handleFitRoute = () => {
+    const map = leafletMapRef.current;
+    if (map && polylineRef.current) {
+      map.fitBounds(polylineRef.current.getBounds(), { padding: [36, 36] });
+    }
+  };
 
   if (loading && !data) return <div className="p-6 text-sm text-zinc-500">Loading agent details...</div>;
   if (!data) return <div className="p-6 text-sm text-red-600">Agent not found or unauthorized.</div>;
 
   const filteredSurveys =
     projectFilter === "all" ? data.surveys : data.surveys.filter((s) => s.project_id === projectFilter);
+  const latestPt = data.points[data.points.length - 1];
+  const ageSec = latestPt ? Math.max(0, Math.round((Date.now() - new Date(latestPt.recorded_at).getTime()) / 1000)) : null;
+  const isOnline = ageSec !== null && ageSec <= 60;
   const activeShift = data.dayShifts.find((s) => s.status === "active");
 
   return (
     <div className="space-y-6 p-6">
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-white p-5 shadow-sm">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-xl font-bold text-zinc-900">{data.agent.full_name || "Field Agent"}</h1>
             {activeShift && (
-              <span className="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">
-                Live Now
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                  isOnline ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-800"
+                }`}
+              >
+                <span className={`h-2 w-2 rounded-full ${isOnline ? "animate-pulse bg-green-600" : "bg-amber-500"}`} />
+                {isOnline ? "Live Now" : "Shift Active · Offline"}
               </span>
             )}
           </div>
@@ -136,11 +224,18 @@ export function AgentDetailClient({ agentId }: { agentId: string }) {
             type="date"
             value={date}
             onChange={(e) => {
+              hasFittedRef.current = false;
               setDate(e.target.value);
               void load(e.target.value);
             }}
             className="rounded-lg border px-3 py-1.5 text-sm"
           />
+          <button
+            onClick={handleFitRoute}
+            className="inline-flex items-center gap-1.5 rounded-lg border bg-zinc-50 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100"
+          >
+            <LocateFixed className="h-3.5 w-3.5" /> Fit Route
+          </button>
           <button
             onClick={() => void load(date)}
             className="inline-flex items-center gap-1.5 rounded-lg border bg-zinc-50 px-3 py-1.5 text-sm font-medium hover:bg-zinc-100"
@@ -157,13 +252,19 @@ export function AgentDetailClient({ agentId }: { agentId: string }) {
             <Navigation className="h-4 w-4 text-green-600" />
             <h2 className="font-semibold text-zinc-900">Journey Map — {data.selectedDate}</h2>
           </div>
-          <div className="flex items-center gap-4 text-xs text-zinc-600">
+          <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-600">
             <span>Distance: <strong className="text-green-700">{data.dayDistanceKm} km</strong></span>
             <span>GPS Points: <strong>{data.points.length}</strong></span>
             <span>Shifts: <strong>{data.dayShifts.length}</strong></span>
+            {latestPt && (
+              <span>
+                Last Ping: <strong>{new Date(latestPt.recorded_at).toLocaleTimeString("en-IN")}</strong>
+                {latestPt.speed_mps != null ? ` · ${(latestPt.speed_mps * 3.6).toFixed(1)} km/h` : ""}
+              </span>
+            )}
           </div>
         </div>
-        <div ref={mapRef} className="h-[380px] w-full overflow-hidden rounded-lg border bg-zinc-100" />
+        <div ref={mapRef} className="h-[420px] w-full overflow-hidden rounded-lg border bg-zinc-100" />
         {data.points.length === 0 && (
           <p className="mt-2 text-xs text-zinc-500">No GPS points recorded for {data.selectedDate}.</p>
         )}
