@@ -4,6 +4,7 @@ import {
   SurveysClient,
   type SurveyWithRelations,
 } from '@/features/surveys/surveys-client';
+import { ShiftRequestsPanel } from '@/features/surveys/shift-requests-panel';
 import type { Project, Village, Profile, ProjectAgent } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
@@ -30,13 +31,16 @@ export default async function SurveysPage() {
   ]);
 
   return (
-    <SurveysClient
-      surveys={(surveys as SurveyWithRelations[]) ?? []}
-      projects={(projects as Project[]) ?? []}
-      villages={(villages as Village[]) ?? []}
-      agents={(agents as Profile[]) ?? []}
-      assignments={(assignments as ProjectAgent[]) ?? []}
-      isSuperAdmin={session.isSuperAdmin}
-    />
+    <>
+      <SurveysClient
+        surveys={(surveys as SurveyWithRelations[]) ?? []}
+        projects={(projects as Project[]) ?? []}
+        villages={(villages as Village[]) ?? []}
+        agents={(agents as Profile[]) ?? []}
+        assignments={(assignments as ProjectAgent[]) ?? []}
+        isSuperAdmin={session.isSuperAdmin}
+      />
+      <ShiftRequestsPanel />
+    </>
   );
 }
