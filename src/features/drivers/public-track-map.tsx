@@ -260,13 +260,17 @@ export function PublicTrackMap({
     fullTimer = window.setInterval(fetchFull, 60000);
 
     if (tripId && typeof window !== 'undefined') {
-      const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${wsProto}//${window.location.host}/api/tracking/ws?subjectType=trip&subjectId=${encodeURIComponent(tripId)}&mode=subscribe`;
+      const wsUrl = `wss://track.suryasangam.in/tracking/ws?channel=driver:${encodeURIComponent(tripId)}`;
       try {
         ws = new WebSocket(wsUrl);
         ws.onmessage = (ev) => {
           try {
             const msg = JSON.parse(String(ev.data)) as {
+              lat?: number;
+              lng?: number;
+              ts?: string;
+              speedMps?: number | null;
+              accuracyM?: number | null;
               point?: {
                 latitude: number;
                 longitude: number;
@@ -275,7 +279,16 @@ export function PublicTrackMap({
                 accuracyMeters?: number | null;
               };
             };
-            if (msg.point && typeof msg.point.latitude === 'number') {
+            if (typeof msg.lat === 'number' && typeof msg.lng === 'number') {
+              pushPoint(
+                msg.lat,
+                msg.lng,
+                msg.ts ?? new Date().toISOString(),
+                'WebSocket',
+                msg.speedMps ?? null,
+                msg.accuracyM ?? null
+              );
+            } else if (msg.point && typeof msg.point.latitude === 'number') {
               pushPoint(
                 msg.point.latitude,
                 msg.point.longitude,
