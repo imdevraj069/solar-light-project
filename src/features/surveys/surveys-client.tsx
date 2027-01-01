@@ -13,10 +13,12 @@ import {
   ExternalLink,
   Upload,
   Loader2,
+  Plus,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Project, Village, Survey, SurveyMedia, Profile, ProjectAgent } from '@/types/database';
 import { submitSurveyReviewAction, deleteSurveyAction, updateSurveyDetailsAction } from './actions';
+import { CreateSurveyModal } from './create-survey-modal';
 
 export interface SurveyWithRelations extends Survey {
   survey_media?: Pick<SurveyMedia, 'drive_file_id' | 'thumbnail_drive_file_id'>[];
@@ -51,6 +53,7 @@ export function SurveysClient({
   const [suggestedLng, setSuggestedLng] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const [deletingIds, setDeletingIds] = useState<Record<string, boolean>>({});
   const [editMode, setEditMode] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -144,13 +147,31 @@ export function SurveysClient({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Surveys & Review</h1>
-        <p className="text-sm text-slate-500">
-          Inspect geotagged field submissions and approve, reject, or request
-          shifting.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Surveys & Review</h1>
+          <p className="text-sm text-slate-500">
+            Inspect geotagged field submissions and approve, reject, or request
+            shifting.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setCreateOpen(true)}
+          className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-amber-700"
+        >
+          <Plus className="h-4 w-4" />
+          New Survey
+        </button>
       </div>
+
+      <CreateSurveyModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={() => router.refresh()}
+        projects={projects}
+        villages={villages}
+      />
 
       {/* Filters */}
       <div className="flex flex-wrap gap-3">

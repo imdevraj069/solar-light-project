@@ -6,6 +6,8 @@ import {
 } from '@/features/surveys/surveys-client';
 import type { Project, Village, Profile, ProjectAgent } from '@/types/database';
 
+export const dynamic = 'force-dynamic';
+
 export default async function SurveysPage() {
   const session = await requireAdmin();
   const supabase = await createClient();
