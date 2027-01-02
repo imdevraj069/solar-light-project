@@ -36,6 +36,18 @@ export async function GET(request: NextRequest) {
 
   const admin = createAdminClient();
 
+  const { data: roles } = await admin
+    .from('user_roles')
+    .select('role')
+    .eq('user_id', user.id)
+    .eq('status', 'active');
+  const isAdmin = (roles ?? []).some(
+    (r) => r.role === 'admin' || r.role === 'super_admin'
+  );
+  if (!isAdmin) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
+
   let surveysQuery = admin
     .from('surveys')
     .select('id, review_status, captured_at, project_id, village_name');

@@ -1,6 +1,8 @@
 import { createClient } from '@/lib/supabase/server';
 import { InstallationsClient } from '@/features/installations/installations-client';
 
+export const dynamic = 'force-dynamic';
+
 export default async function InstallationsPage() {
   const supabase = await createClient();
   const [{ data: tasks }, { data: qc }, { data: approvedSurveys }, { data: installerRoles }] =

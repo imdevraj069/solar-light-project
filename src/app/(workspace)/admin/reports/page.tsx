@@ -2,6 +2,8 @@ import { createClient } from '@/lib/supabase/server';
 import { FileBarChart } from 'lucide-react';
 import { ClientExportPanel } from '@/features/reports/client-export-panel';
 
+export const dynamic = 'force-dynamic';
+
 export default async function ReportsPage() {
   const supabase = await createClient();
   const [{ data: projects }, { data: surveys }, { data: consignments }, { data: qc }] =

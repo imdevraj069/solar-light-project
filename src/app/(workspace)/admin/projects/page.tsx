@@ -2,6 +2,8 @@ import { createClient } from '@/lib/supabase/server';
 import { ProjectsClient } from '@/features/projects/projects-client';
 import type { Project, Village } from '@/types/database';
 
+export const dynamic = 'force-dynamic';
+
 export default async function ProjectsPage() {
   const supabase = await createClient();
 

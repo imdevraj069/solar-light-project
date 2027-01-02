@@ -2,6 +2,8 @@ import { createClient } from '@/lib/supabase/server';
 import { ShieldAlert } from 'lucide-react';
 import type { AuditLog } from '@/types/database';
 
+export const dynamic = 'force-dynamic';
+
 export default async function SettingsAuditPage() {
   const supabase = await createClient();
 

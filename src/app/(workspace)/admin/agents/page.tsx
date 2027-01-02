@@ -3,6 +3,8 @@ import { requireAdmin } from '@/lib/auth/dal';
 import { AgentsClient } from '@/features/agents/agents-client';
 import type { Profile, Project, ProjectAgent } from '@/types/database';
 
+export const dynamic = 'force-dynamic';
+
 export default async function AgentsPage() {
   const session = await requireAdmin();
   const supabase = await createClient();

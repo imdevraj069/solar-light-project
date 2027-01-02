@@ -2,6 +2,8 @@ import { createClient } from '@/lib/supabase/server';
 import { PartnersClient } from '@/features/partners/partners-client';
 import type { Organization, Project, ProjectParticipant } from '@/types/database';
 
+export const dynamic = 'force-dynamic';
+
 export default async function PartnersPage() {
   const supabase = await createClient();
 

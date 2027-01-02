@@ -9,6 +9,8 @@ import type {
   ProjectAgent,
 } from '@/types/database';
 
+export const dynamic = 'force-dynamic';
+
 export default async function ClustersPage() {
   const supabase = await createClient();
 
