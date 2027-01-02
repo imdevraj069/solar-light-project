@@ -134,7 +134,7 @@ export async function updateSurveyDetailsAction(formData: {
 
 const createSurveyByAdminSchema = z.object({
   project_id: z.string().uuid('Select a valid project'),
-  village_id: z.string().uuid().optional().nullable(),
+  village_id: z.string().uuid('Select a valid village'),
   pole_id: z.string().min(1, 'Pole ID is required'),
   site_name: z.string().optional(),
   latitude: z.number().finite().min(-90, 'Latitude must be between -90 and 90').max(90, 'Latitude must be between -90 and 90'),
@@ -148,7 +148,7 @@ const createSurveyByAdminSchema = z.object({
 
 export async function createSurveyByAdminAction(formData: {
   project_id: string;
-  village_id?: string | null;
+  village_id: string;
   pole_id: string;
   site_name?: string;
   latitude: number;
@@ -175,7 +175,7 @@ export async function createSurveyByAdminAction(formData: {
     .from('surveys')
     .insert({
       project_id: parsed.data.project_id,
-      village_id: parsed.data.village_id || null,
+      village_id: parsed.data.village_id,
       agent_id: session.userId,
       pole_id: parsed.data.pole_id.trim(),
       site_name: parsed.data.site_name?.trim() || null,

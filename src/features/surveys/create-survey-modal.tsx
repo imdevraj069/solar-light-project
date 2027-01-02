@@ -143,6 +143,10 @@ export function CreateSurveyModal({
       toast.error('Please select a project');
       return;
     }
+    if (!villageId) {
+      toast.error('Please select a village');
+      return;
+    }
     if (!poleId.trim()) {
       toast.error('Please enter a Pole ID');
       return;
@@ -167,7 +171,7 @@ export function CreateSurveyModal({
     try {
       const res = await createSurveyByAdminAction({
         project_id: projectId,
-        village_id: villageId || null,
+        village_id: villageId,
         pole_id: poleId.trim(),
         site_name: siteName.trim() || undefined,
         latitude: latNum,
@@ -341,13 +345,16 @@ export function CreateSurveyModal({
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Village</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Village <span className="text-rose-500">*</span>
+              </label>
               <select
+                required
                 value={villageId}
                 onChange={(e) => setVillageId(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-500 focus:outline-none"
               >
-                <option value="">Optional…</option>
+                <option value="">Select village…</option>
                 {projectVillages.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.name}
