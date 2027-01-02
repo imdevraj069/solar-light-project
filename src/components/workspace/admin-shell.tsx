@@ -20,6 +20,11 @@ import {
   Sun,
   Menu,
   X,
+  ShieldCheck,
+  AlertTriangle,
+  CreditCard,
+  History,
+  CheckSquare,
 } from 'lucide-react';
 import { useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
@@ -34,11 +39,16 @@ const navItems = [
   { href: '/admin/agents', label: 'Agents', icon: Users },
   { href: '/admin/drivers', label: 'Truck Drivers', icon: Truck },
   { href: '/admin/surveys', label: 'Surveys & Review', icon: ClipboardCheck },
+  { href: '/admin/verification', label: 'Verification Queue', icon: ShieldCheck },
+  { href: '/admin/qc', label: 'Quality Control', icon: CheckSquare },
+  { href: '/admin/discrepancies', label: 'Discrepancies', icon: AlertTriangle },
   { href: '/admin/clusters', label: 'Location Clusters', icon: Layers },
   { href: '/admin/locations', label: 'Locations Map', icon: MapPin },
   { href: '/admin/consignments', label: 'Consignments', icon: Package },
+  { href: '/admin/payments', label: 'Payments', icon: CreditCard },
   { href: '/admin/installations', label: 'Installations & QC', icon: Wrench },
   { href: '/admin/reports', label: 'Reports & MIS', icon: FileBarChart },
+  { href: '/admin/audit', label: 'Audit Logs', icon: History },
   { href: '/admin/settings', label: 'Settings & Audit', icon: Settings },
 ];
 
